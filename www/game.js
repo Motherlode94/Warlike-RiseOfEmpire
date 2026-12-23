@@ -522,7 +522,9 @@ function offline() {
 }
 
 async function start() {
-  S = load() || newState();
+  const hot = window.claude && window.claude.hot; // hébergement en artifact : garde la partie lors d'une mise à jour de la page
+  S = (hot && hot.data && hot.data.v === 1 && Array.isArray(hot.data.b) ? hot.data : null) || load() || newState();
+  if (hot && hot.snapshot) hot.snapshot(() => S);
   if (!S.army) S.army = { lancier: 0, archer: 0 };
   resize(); buildWorld(); buildGround();
   await loadSprites();
