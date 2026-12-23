@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 224" width="192" height="224">
+<polygon points="94,135 148,162 98,187 44,160" fill="#0b1512" opacity="0.28"/>
+<polygon points="54,159 98,181 98,151 54,129" fill="#d6cab1" stroke="#14201c" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="138,161 98,181 98,151 138,131" fill="#a89e8a" stroke="#14201c" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="94,109 138,131 98,151 54,129" fill="#ece0c8" stroke="#14201c" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="69,166.5 83,173.5 83,154.5 69,147.5" fill="#6e4826" stroke="#14201c" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="57,148.5 64,152 64,142 57,138.5" fill="#5c7f8a" stroke="#14201c" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="128,154 114,161 114,150 128,143" fill="#4a666e" stroke="#14201c" stroke-width="3" stroke-linejoin="round"/>
+<line x1="54" y1="159" x2="54" y2="129" stroke="#14201c" stroke-width="6" stroke-linecap="round"/>
+<line x1="54" y1="159" x2="54" y2="129" stroke="#6e4826" stroke-width="2" stroke-linecap="round"/>
+<line x1="98" y1="181" x2="98" y2="151" stroke="#14201c" stroke-width="6" stroke-linecap="round"/>
+<line x1="98" y1="181" x2="98" y2="151" stroke="#6e4826" stroke-width="2" stroke-linecap="round"/>
+<polygon points="94,110 148,137 123,119.5 69,92.5" fill="#7d6533" stroke="#14201c" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="107,128.5 116,133 116,101 107,96.5" fill="#828b8f" stroke="#14201c" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="124,129 116,133 116,101 124,97" fill="#666d70" stroke="#14201c" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="115,92.5 124,97 116,101 107,96.5" fill="#9ba3a7" stroke="#14201c" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="138,131 98,151 118,117" fill="#a89e8a" stroke="#14201c" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="44,135 98,162 123,119.5 69,92.5" fill="#d1a955" stroke="#14201c" stroke-width="3" stroke-linejoin="round"/>
+</svg>

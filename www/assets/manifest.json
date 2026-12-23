@@ -1,0 +1,339 @@
+{
+ "faction": "#c8452f",
+ "tile": [
+  128,
+  64
+ ],
+ "sprites": {
+  "villageois": {
+   "file": "villageois.svg",
+   "cat": "personnages",
+   "name": "Villageois",
+   "role": "Récolte · nourriture",
+   "w": 120,
+   "h": 165,
+   "ax": 60,
+   "ay": 138,
+   "size": 1
+  },
+  "batisseur": {
+   "file": "batisseur.svg",
+   "cat": "personnages",
+   "name": "Bâtisseur",
+   "role": "Construit · répare",
+   "w": 120,
+   "h": 165,
+   "ax": 60,
+   "ay": 138,
+   "size": 1
+  },
+  "lancier": {
+   "file": "lancier.svg",
+   "cat": "personnages",
+   "name": "Lancier",
+   "role": "Infanterie de base",
+   "w": 120,
+   "h": 165,
+   "ax": 60,
+   "ay": 138,
+   "size": 1
+  },
+  "archer": {
+   "file": "archer.svg",
+   "cat": "personnages",
+   "name": "Archer",
+   "role": "Tir à distance",
+   "w": 120,
+   "h": 165,
+   "ax": 60,
+   "ay": 138,
+   "size": 1
+  },
+  "chevalier": {
+   "file": "chevalier.svg",
+   "cat": "personnages",
+   "name": "Chevalier",
+   "role": "Héros · commandant",
+   "w": 120,
+   "h": 165,
+   "ax": 60,
+   "ay": 138,
+   "size": 1
+  },
+  "marchand": {
+   "file": "marchand.svg",
+   "cat": "personnages",
+   "name": "Marchand",
+   "role": "Commerce · or",
+   "w": 120,
+   "h": 165,
+   "ax": 60,
+   "ay": 138,
+   "size": 1
+  },
+  "donjon": {
+   "file": "donjon.svg",
+   "cat": "batiments",
+   "name": "Donjon",
+   "role": "Centre de l'empire · 2 × 2 tuiles",
+   "w": 320,
+   "h": 368,
+   "ax": 160,
+   "ay": 272,
+   "size": 2
+  },
+  "maison": {
+   "file": "maison.svg",
+   "cat": "batiments",
+   "name": "Maison",
+   "role": "Population +4",
+   "w": 192,
+   "h": 224,
+   "ax": 96,
+   "ay": 160,
+   "size": 1
+  },
+  "ferme": {
+   "file": "ferme.svg",
+   "cat": "batiments",
+   "name": "Ferme",
+   "role": "Produit la nourriture",
+   "w": 192,
+   "h": 224,
+   "ax": 96,
+   "ay": 160,
+   "size": 1
+  },
+  "scierie": {
+   "file": "scierie.svg",
+   "cat": "batiments",
+   "name": "Scierie",
+   "role": "Produit le bois",
+   "w": 192,
+   "h": 224,
+   "ax": 96,
+   "ay": 160,
+   "size": 1
+  },
+  "carriere": {
+   "file": "carriere.svg",
+   "cat": "batiments",
+   "name": "Carrière",
+   "role": "Produit la pierre",
+   "w": 192,
+   "h": 224,
+   "ax": 96,
+   "ay": 160,
+   "size": 1
+  },
+  "caserne": {
+   "file": "caserne.svg",
+   "cat": "batiments",
+   "name": "Caserne",
+   "role": "Forme les troupes",
+   "w": 192,
+   "h": 224,
+   "ax": 96,
+   "ay": 160,
+   "size": 1
+  },
+  "tour": {
+   "file": "tour.svg",
+   "cat": "batiments",
+   "name": "Tour de guet",
+   "role": "Défense · vision",
+   "w": 192,
+   "h": 224,
+   "ax": 96,
+   "ay": 160,
+   "size": 1
+  },
+  "chantier": {
+   "file": "chantier.svg",
+   "cat": "batiments",
+   "name": "Chantier",
+   "role": "État en construction",
+   "w": 192,
+   "h": 224,
+   "ax": 96,
+   "ay": 160,
+   "size": 1
+  },
+  "charrette": {
+   "file": "charrette.svg",
+   "cat": "vehicules",
+   "name": "Charrette à bras",
+   "role": "Transport léger des ressources",
+   "w": 192,
+   "h": 192,
+   "ax": 96,
+   "ay": 132,
+   "size": 1
+  },
+  "chariot": {
+   "file": "chariot.svg",
+   "cat": "vehicules",
+   "name": "Chariot bâché",
+   "role": "Convoi de ravitaillement",
+   "w": 192,
+   "h": 192,
+   "ax": 96,
+   "ay": 132,
+   "size": 1
+  },
+  "catapulte": {
+   "file": "catapulte.svg",
+   "cat": "vehicules",
+   "name": "Catapulte",
+   "role": "Siège · dégâts de zone",
+   "w": 192,
+   "h": 192,
+   "ax": 96,
+   "ay": 132,
+   "size": 1
+  },
+  "belier": {
+   "file": "belier.svg",
+   "cat": "vehicules",
+   "name": "Bélier",
+   "role": "Siège · brise les portes",
+   "w": 192,
+   "h": 192,
+   "ax": 96,
+   "ay": 132,
+   "size": 1
+  },
+  "sapin": {
+   "file": "sapin.svg",
+   "cat": "props",
+   "name": "Sapin",
+   "role": "Bois",
+   "w": 128,
+   "h": 160,
+   "ax": 64,
+   "ay": 120,
+   "size": 1
+  },
+  "chene": {
+   "file": "chene.svg",
+   "cat": "props",
+   "name": "Chêne",
+   "role": "Bois",
+   "w": 128,
+   "h": 160,
+   "ax": 64,
+   "ay": 120,
+   "size": 1
+  },
+  "rocher": {
+   "file": "rocher.svg",
+   "cat": "props",
+   "name": "Rocher",
+   "role": "Pierre",
+   "w": 128,
+   "h": 160,
+   "ax": 64,
+   "ay": 120,
+   "size": 1
+  },
+  "tas_bois": {
+   "file": "tas_bois.svg",
+   "cat": "props",
+   "name": "Tas de bois",
+   "role": "Stock",
+   "w": 128,
+   "h": 160,
+   "ax": 64,
+   "ay": 120,
+   "size": 1
+  },
+  "tas_pierre": {
+   "file": "tas_pierre.svg",
+   "cat": "props",
+   "name": "Tas de pierre",
+   "role": "Stock",
+   "w": 128,
+   "h": 160,
+   "ax": 64,
+   "ay": 120,
+   "size": 1
+  },
+  "caisse": {
+   "file": "caisse.svg",
+   "cat": "props",
+   "name": "Caisse",
+   "role": "Décor · butin",
+   "w": 128,
+   "h": 160,
+   "ax": 64,
+   "ay": 120,
+   "size": 1
+  },
+  "tonneau": {
+   "file": "tonneau.svg",
+   "cat": "props",
+   "name": "Tonneau",
+   "role": "Décor · butin",
+   "w": 128,
+   "h": 160,
+   "ax": 64,
+   "ay": 120,
+   "size": 1
+  },
+  "coffre": {
+   "file": "coffre.svg",
+   "cat": "props",
+   "name": "Coffre d'or",
+   "role": "Récompense",
+   "w": 128,
+   "h": 160,
+   "ax": 64,
+   "ay": 120,
+   "size": 1
+  },
+  "puits": {
+   "file": "puits.svg",
+   "cat": "props",
+   "name": "Puits",
+   "role": "Décor de village",
+   "w": 128,
+   "h": 160,
+   "ax": 64,
+   "ay": 120,
+   "size": 1
+  },
+  "feu": {
+   "file": "feu.svg",
+   "cat": "props",
+   "name": "Feu de camp",
+   "role": "Point de ralliement",
+   "w": 128,
+   "h": 160,
+   "ax": 64,
+   "ay": 120,
+   "size": 1
+  },
+  "banniere": {
+   "file": "banniere.svg",
+   "cat": "props",
+   "name": "Bannière",
+   "role": "Marqueur de faction",
+   "w": 128,
+   "h": 160,
+   "ax": 64,
+   "ay": 120,
+   "size": 1
+  },
+  "cloture": {
+   "file": "cloture.svg",
+   "cat": "props",
+   "name": "Clôture",
+   "role": "Délimitation",
+   "w": 128,
+   "h": 160,
+   "ax": 64,
+   "ay": 120,
+   "size": 1
+  }
+ }
+}

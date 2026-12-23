@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 224" width="192" height="224">
+<polygon points="96,140 138,161 96,182 54,161" fill="#0b1512" opacity="0.28"/>
+<polygon points="66,160 96,175 96,109 66,94" fill="#b3bcbf" stroke="#14201c" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="126,160 96,175 96,109 126,94" fill="#8c9396" stroke="#14201c" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="96,79 126,94 96,109 66,94" fill="#cad2d6" stroke="#14201c" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="76,165 86,170 86,154 76,149" fill="#6e4826" stroke="#14201c" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="78,132 84,135 84,121 78,118" fill="#31443f" stroke="#14201c" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="114,132 108,135 108,121 114,118" fill="#273632" stroke="#14201c" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="56,94 96,114 96,104 56,84" fill="#8e6237" stroke="#14201c" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="136,94 96,114 96,104 136,84" fill="#6f4c2b" stroke="#14201c" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="96,64 136,84 96,104 56,84" fill="#a67c53" stroke="#14201c" stroke-width="3" stroke-linejoin="round"/>
+<line x1="96" y1="65" x2="96" y2="47" stroke="#14201c" stroke-width="7" stroke-linecap="round"/>
+<line x1="96" y1="65" x2="96" y2="47" stroke="#6e4826" stroke-width="3" stroke-linecap="round"/>
+<line x1="132" y1="83" x2="132" y2="65" stroke="#14201c" stroke-width="7" stroke-linecap="round"/>
+<line x1="132" y1="83" x2="132" y2="65" stroke="#6e4826" stroke-width="3" stroke-linecap="round"/>
+<line x1="58" y1="84" x2="58" y2="66" stroke="#14201c" stroke-width="7" stroke-linecap="round"/>
+<line x1="58" y1="84" x2="58" y2="66" stroke="#6e4826" stroke-width="3" stroke-linecap="round"/>
+<line x1="96" y1="103" x2="96" y2="85" stroke="#14201c" stroke-width="7" stroke-linecap="round"/>
+<line x1="96" y1="103" x2="96" y2="85" stroke="#6e4826" stroke-width="3" stroke-linecap="round"/>
+<polygon points="96,43 142,66 96,44" fill="#c8452f" stroke="#14201c" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="96,43 142,66 96,44" fill="#000" opacity="0.4"/>
+<polygon points="96,43 50,66 96,44" fill="#c8452f" stroke="#14201c" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="96,43 50,66 96,44" fill="#000" opacity="0.4"/>
+<polygon points="50,66 96,89 96,44" fill="#c8452f" stroke="#14201c" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="142,66 96,89 96,44" fill="#c8452f" stroke="#14201c" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="142,66 96,89 96,44" fill="#000" opacity="0.2"/>
+<line x1="96" y1="44" x2="96" y2="20" stroke="#14201c" stroke-width="7" stroke-linecap="round"/>
+<line x1="96" y1="44" x2="96" y2="20" stroke="#6e4826" stroke-width="3" stroke-linecap="round"/>
+<polygon points="96,20 114,33 109,35.5 114,44 96,34" fill="#e8b93a" stroke="#14201c" stroke-width="3" stroke-linejoin="round"/>
+</svg>
