@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Rise of Empire</string>
+    <string name="title_activity_main">Rise of Empire</string>
+    <string name="package_name">com.motherlode94.warlike.riseofempire</string>
+    <string name="custom_url_scheme">com.motherlode94.warlike.riseofempire</string>
+</resources>

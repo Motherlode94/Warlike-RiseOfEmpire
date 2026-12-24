@@ -1,5 +1,5 @@
-/* Warlike – Rise of Empire · prototype 0.2
- * Jeu de stratégie/gestion isométrique pour écran tactile (web + Android via Capacitor).
+/* Warlike – Rise of Empire · prototype 0.3
+ * Jeu de stratégie/gestion isométrique pour Android (WebView Capacitor, projet natif dans android/).
  * Aucune dépendance : canvas 2D + DOM. Les sprites viennent de www/assets (tools/gen_assets.py).
  * Deux scènes : le royaume (construction, raids en temps réel) et la carte du monde (expéditions).
  */
@@ -233,12 +233,66 @@ function buildGround() {
   }, S.seed ^ 0x9e3779b9);
 }
 
+// ------------------------------------------------------------------ déplacements : chemins sur la grille
+const isFree = (x, y) => inMap(x, y) && !occ.has(key(x, y));
+const pickOne = (a) => a[(Math.random() * a.length) | 0];
+function freeAround(x0, y0, n, r0, r1) { // tuiles libres à une distance r0..r1 d'une emprise n x n
+  const out = [];
+  for (let i = -r1; i < n + r1; i++) for (let j = -r1; j < n + r1; j++) {
+    const d = Math.max(i < 0 ? -i : i >= n ? i - n + 1 : 0, j < 0 ? -j : j >= n ? j - n + 1 : 0);
+    if (d >= r0 && d <= r1 && isFree(x0 + i, y0 + j)) out.push([x0 + i, y0 + j]);
+  }
+  return out;
+}
+function nearFree(x, y) { for (let r = 0; r < N; r++) { const c = freeAround(x, y, 1, r, r); if (c.length) return pickOne(c); } return [x, y]; }
+const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+function findPath(sx, sy, gx, gy, soft) { // parcours en largeur ; soft : traverse arbres et rochers, jamais les bâtiments
+  if (sx === gx && sy === gy) return [];
+  if (!inMap(sx, sy) || !inMap(gx, gy)) return null;
+  const prev = new Int16Array(N * N).fill(-1), q = [key(sx, sy)], goal = key(gx, gy);
+  prev[q[0]] = q[0];
+  for (let h = 0; h < q.length && prev[goal] < 0; h++) {
+    const k = q[h], x = (k / N) | 0, y = k % N;
+    for (const [dx, dy] of DIRS) {
+      const nx = x + dx, ny = y + dy, nk = key(nx, ny);
+      if (!inMap(nx, ny) || prev[nk] >= 0) continue;
+      const o = occ.get(nk);
+      if (o && nk !== goal && !(soft && o.kind === 'prop')) continue;
+      prev[nk] = k; q.push(nk);
+    }
+  }
+  if (prev[goal] < 0) return null;
+  const path = [];
+  for (let k = goal; k !== q[0]; k = prev[k]) path.unshift([(k / N) | 0, k % N]);
+  return path;
+}
+// avance o vers la tuile (gx, gy) en contournant les obstacles ; true à l'arrivée, null s'il n'y a pas de chemin (strict)
+function walk(o, gx, gy, sp, soft, strict) {
+  gx = Math.max(0, Math.min(N - 1, Math.round(gx))); gy = Math.max(0, Math.min(N - 1, Math.round(gy)));
+  const gk = key(gx, gy);
+  if (o.gk !== gk || o.path === undefined || o.path === null && !o.nopath) {
+    o.gk = gk; o.path = findPath(Math.round(o.x), Math.round(o.y), gx, gy, soft); o.nopath = !o.path;
+  }
+  if (!o.path) return strict ? null : step(o, gx, gy, sp);
+  const w = o.path.length ? o.path[0] : [gx, gy], dx = w[0] - o.x, dy = w[1] - o.y;
+  if (Math.abs(dx) + Math.abs(dy) > 0.05) o.dir = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 0 : 2) : (dy > 0 ? 1 : 3);
+  if (step(o, w[0], w[1], sp)) { if (!o.path.length) return true; o.path.shift(); }
+  return false;
+}
+function repath() { // après une construction, une démolition ou une récolte
+  for (const o of actors.concat(foes)) { o.path = undefined; o.gk = -1; }
+  for (const a of actors) {
+    if (!isFree(Math.round(a.x), Math.round(a.y))) [a.x, a.y] = nearFree(Math.round(a.x), Math.round(a.y));
+    if (!(foes.length && a.role === 'army')) { a.go = false; a.wait = Math.random(); }
+  }
+}
+
 // ------------------------------------------------------------------ acteurs (vie du village)
 function syncActors() {
   const want = [];
   const houses = count('maison');
   for (let i = 0; i < Math.min(2 + houses * 2, 12); i++) want.push({ type: i % 4 === 1 ? 'batisseur' : i % 7 === 3 ? 'marchand' : 'villageois', role: 'civil' });
-  for (const u of UNITS) for (let i = 0; i < S.army[u]; i++) want.push({ type: u, role: 'army' });
+  for (const u of UNITS) for (let i = 0; i < S.army[u]; i++) want.push({ type: u, role: u === 'catapulte' ? 'siege' : 'army' });
   if (S.b[0].lvl >= 2) want.push({ type: 'chevalier', role: 'army' });
   const prod = S.b.filter((b) => B[b.type].prod && b.type !== 'donjon' && !b.left);
   prod.slice(0, 4).forEach((b, i) => want.push({ type: i % 2 ? 'chariot' : 'charrette', role: 'cart', home: b.id }));
@@ -246,27 +300,31 @@ function syncActors() {
   for (const w of want) {
     const i = actors.findIndex((a) => a.type === w.type && a.role === w.role && a.home === w.home);
     if (i >= 0) next.push(actors.splice(i, 1)[0]);
-    else next.push({ ...w, x: 10.5 + Math.random() * 2, y: 12.2 + Math.random(), tx: 11, ty: 12.5, wait: Math.random() * 2, go: false, ph: Math.random() * 6, flip: false, leg: 0,
-      hp: STAT[w.type] ? STAT[w.type].hp : 1, cd: 0 });
+    else {
+      const k = S.b.find((x) => x.type === 'caserne'), wide = w.role === 'cart' || w.role === 'siege';
+      const p = w.role === 'siege' && k ? pickOne(freeAround(k.x, k.y, 1, 1, 2)) || nearFree(k.x, k.y) : nearFree(11, 13);
+      next.push({ ...w, x: p[0], y: p[1], gx: p[0], gy: p[1], wait: Math.random() * 2, go: false, ph: Math.random() * 6, flip: false, leg: 0, dir: 0,
+        ox: wide ? 0 : (Math.random() - 0.5) * 0.5, oy: wide ? 0 : (Math.random() - 0.5) * 0.5, hp: STAT[w.type] ? STAT[w.type].hp : 1, cd: 0 });
+    }
   }
   actors = next;
 }
-function retarget(a) {
-  let tx, ty;
+function retarget(a) { // choisit une tuile libre au pied d'un bâtiment
+  let c;
   if (a.role === 'cart') {
     const b = S.b.find((x) => x.id === a.home) || S.b[0];
     a.leg ^= 1;
     const t = a.leg ? b : S.b[0];
-    tx = t.x + B[t.type].size + 0.1; ty = t.y + B[t.type].size * 0.5;
+    c = freeAround(t.x, t.y, B[t.type].size, 1, 1);
   } else if (a.role === 'army') {
-    const c = S.b.find((x) => x.type === 'caserne') || S.b[0];
-    tx = c.x + 0.5 + (Math.random() - 0.5) * 4; ty = c.y + 1.4 + Math.random() * 2;
+    const k = S.b.find((x) => x.type === 'caserne') || S.b[0];
+    c = freeAround(k.x, k.y, B[k.type].size, 1, 2);
   } else {
-    const b = S.b[(Math.random() * S.b.length) | 0], n = B[b.type].size;
-    tx = b.x + n + Math.random() * 0.8; ty = b.y - 0.5 + Math.random() * (n + 1);
-    if (Math.random() < 0.5) { const s = tx; tx = b.x - 0.5 + Math.random() * (n + 1); ty = b.y + n + (s - b.x - n); }
+    const b = pickOne(S.b);
+    c = freeAround(b.x, b.y, B[b.type].size, 1, 1);
   }
-  a.tx = Math.max(0, Math.min(N - 1, tx)); a.ty = Math.max(0, Math.min(N - 1, ty)); a.go = true;
+  if (!c.length) { a.wait = 2; return; }
+  [a.gx, a.gy] = pickOne(c); a.path = undefined; a.gk = -1; a.go = true;
 }
 function step(o, tx, ty, sp) { // avance o vers (tx, ty) ; renvoie true à l'arrivée
   const dx = tx - o.x, dy = ty - o.y, d = Math.hypot(dx, dy);
@@ -278,13 +336,14 @@ function step(o, tx, ty, sp) { // avance o vers (tx, ty) ; renvoie true à l'arr
 function moveActors(dt) {
   for (const a of actors) {
     if (a.down > 0) { a.down -= dt; continue; }
+    if (a.role === 'siege') continue; // les engins de siège restent garés près de la caserne
     const st = STAT[a.type];
     if (a.role === 'army' && st) {
       if (foes.length && st.range > 0) continue; // au combat : géré par fight()
       if (a.hp < st.hp) a.hp = Math.min(st.hp, a.hp + 3 * dt);
     }
     if (!a.go) { a.wait -= dt; if (a.wait <= 0) retarget(a); continue; }
-    if (step(a, a.tx, a.ty, (a.role === 'cart' ? 0.9 : 1.2) * dt)) { a.go = false; a.wait = 1 + Math.random() * 3; }
+    if (walk(a, a.gx, a.gy, (a.role === 'cart' ? 0.9 : 1.2) * dt, false, true) !== false) { a.go = false; a.wait = 1 + Math.random() * 3; }
   }
 }
 
@@ -301,8 +360,10 @@ function startRaid() {
   for (let i = 0; i < cnt + brutes; i++) {
     const type = i < cnt ? 'brigand' : 'brute', o = c + (Math.random() - 0.5) * 5, e = Math.random() * 1.5;
     const p = side === 0 ? [e, o] : side === 1 ? [N - 1 - e, o] : side === 2 ? [o, e] : [o, N - 1 - e];
-    foes.push({ type, x: p[0], y: p[1], sx: p[0], sy: p[1], hp: STAT[type].hp, cd: Math.random(), state: 'go', lootT: 0, ph: Math.random() * 6, ang: -0.6 + Math.random() * 2.8 });
+    foes.push({ type, x: p[0], y: p[1], sx: p[0], sy: p[1], hp: STAT[type].hp, cd: Math.random(), state: 'go', lootT: 0, ph: Math.random() * 6 });
   }
+  const ring = freeAround(10, 10, 2, 1, 1), ring2 = ring.length ? ring : freeAround(10, 10, 2, 1, 3);
+  for (const f of foes) [f.gx, f.gy] = ring2.length ? pickOne(ring2) : [12, 12];
   raidOn = true; raidLoot = 0; raidFled = false;
   toast('Raid ! ' + (cnt + brutes) + ' brigands attaquent le royaume');
 }
@@ -326,13 +387,13 @@ function fight(dt) {
 
   for (const f of foes) {
     const st = STAT[f.type]; f.cd -= dt;
-    if (f.state === 'flee') { if (step(f, f.sx, f.sy, 1.7 * dt)) f.gone = true; continue; }
+    if (f.state === 'flee') { if (walk(f, f.sx, f.sy, 1.7 * dt, true)) f.gone = true; continue; }
     const t = nearest(army, f, 3.5);
     if (t) {
       f.at = false;
       if (dist(f, t) <= st.range) { if (f.cd <= 0) { f.cd = st.cd; t.hp -= st.atk; } }
-      else step(f, t.x, t.y, 1.1 * dt);
-    } else if (!f.at) f.at = step(f, 10.5 + Math.cos(f.ang) * 2, 10.5 + Math.sin(f.ang) * 2, 1.1 * dt); // se place autour du donjon
+      else walk(f, t.x, t.y, 1.1 * dt, true);
+    } else if (!f.at) f.at = walk(f, f.gx, f.gy, 1.1 * dt, true); // contourne les bâtiments jusqu'au pied du donjon
     else { // pillage du donjon
       f.lootT += dt;
       const k = RES.reduce((a, b) => (S.res[a] > S.res[b] ? a : b)), take = Math.min(S.res[k], 3 * dt);
@@ -344,7 +405,7 @@ function fight(dt) {
     const st = STAT[a.type]; a.cd -= dt; a.go = false;
     const t = nearest(foes, a, 99); if (!t) continue;
     if (dist(a, t) <= st.range) { if (a.cd <= 0) { a.cd = st.cd; t.hp -= st.atk; if (st.range > 1.5) shoot(a.x, a.y, 26, t); } }
-    else step(a, t.x, t.y, 1.9 * dt);
+    else walk(a, t.x, t.y, 1.9 * dt, false);
   }
   for (const b of S.b) {
     const range = b.type === 'tour' ? 4.8 : b.type === 'donjon' ? 3.6 : 0;
@@ -541,7 +602,7 @@ function draw() {
   const list = [];
   for (const p of props) { const [wx, wy] = tw(p.x, p.y); if (vis(wx, wy)) list.push([p.x + p.y, 0, p, wx, wy]); }
   for (const b of S.b) { const [wx, wy, n] = bCenter(b); list.push([b.x + b.y + (n - 1), 1, b, wx, wy]); }
-  for (const a of actors) { if (a.down > 0) continue; const [wx, wy] = tw(a.x, a.y); if (vis(wx, wy)) list.push([a.x + a.y, 2, a, wx, wy]); }
+  for (const a of actors) { if (a.down > 0) continue; const [wx, wy] = tw(a.x + (a.ox || 0), a.y + (a.oy || 0)); if (vis(wx, wy)) list.push([a.x + a.y, 2, a, wx, wy]); }
   for (const f of foes) { const [wx, wy] = tw(f.x, f.y); list.push([f.x + f.y, 4, f, wx, wy]); }
   if (placing) { const n = B[placing.type].size, cx = placing.x + (n - 1) / 2, cy = placing.y + (n - 1) / 2; list.push([placing.x + placing.y + n - 1 + 0.01, 3, placing, (cx - cy) * HW, (cx + cy) * HH]); }
   list.sort((a, b) => a[0] - b[0]);
@@ -550,7 +611,8 @@ function draw() {
     if (kind === 0) blit(o.type, wx, wy);
     else if (kind === 2 || kind === 4) {
       const walking = kind === 4 ? o.state !== 'loot' : (o.go || (foes.length && o.role === 'army')), k = o.type === 'brute' ? 1.25 : 1;
-      blit(o.type, wx, wy - (walking && o.role !== 'cart' ? Math.abs(Math.sin(o.ph || 0)) * 3 : 0), k, o.flip);
+      const cart = o.role === 'cart'; // véhicules : vue de face vers +x/+y, vue de dos vers -x/-y, miroir pour l'axe y
+      blit(cart && o.dir >= 2 ? o.type + '_dos' : o.type, wx, wy - (walking && !cart && o.role !== 'siege' ? Math.abs(Math.sin(o.ph || 0)) * 3 : 0), k, cart ? o.dir % 2 === 1 : o.flip);
       const st = STAT[o.type];
       if (st && o.hp < st.hp && (kind === 4 || o.role === 'army')) bar(wx, wy - 76 * k, 30, o.hp / st.hp, kind === 4 ? '#ff6e5a' : '#7fd26a', 4);
     }
@@ -752,7 +814,7 @@ $('#placeOk').addEventListener('click', () => {
   if (!afford(d.cost)) { toast('Ressources insuffisantes'); return; }
   pay(d.cost);
   const b = { id: S.nid++, type: placing.type, x: placing.x, y: placing.y, lvl: 1, left: d.time, total: d.time, q: [] };
-  S.b.push(b); mark(b, b); stopPlacing(); hud(); save();
+  S.b.push(b); mark(b, b); repath(); stopPlacing(); hud(); save();
 });
 
 function select(o) {
@@ -822,7 +884,7 @@ $('#panel').addEventListener('click', (e) => {
   if (act === 'harvest') {
     const g = HARVEST[sel.type] || {};
     for (const k in g) S.res[k] += g[k];
-    S.gone.push(key(sel.x, sel.y)); occ.delete(key(sel.x, sel.y)); props.splice(props.indexOf(sel), 1);
+    S.gone.push(key(sel.x, sel.y)); occ.delete(key(sel.x, sel.y)); props.splice(props.indexOf(sel), 1); repath();
     if (HARVEST[sel.type]) toast('+' + Object.keys(g).map((k) => g[k] + ' ' + RES_NAME[k]).join(', '));
     select(null); save(); return;
   }
@@ -842,7 +904,7 @@ $('#panel').addEventListener('click', (e) => {
     const d = B[b.type];
     if (d.pop && popUsed() > popCap() - (d.pop + 2 * (b.lvl - 1))) return toast('Ces logements sont occupés');
     for (const k in d.cost) S.res[k] += Math.floor(d.cost[k] / 2);
-    mark(b, null); S.b.splice(S.b.indexOf(b), 1); sel = null; syncActors();
+    mark(b, null); S.b.splice(S.b.indexOf(b), 1); sel = null; syncActors(); repath();
   }
   refresh(); save();
 });
@@ -857,6 +919,16 @@ $('#closeMenu').addEventListener('click', () => menu.close());
 $('#factions').addEventListener('click', async (e) => {
   const el = e.target.closest('.sw'); if (!el) return;
   S.faction = el.dataset.c; factionRow(); await loadSprites(); buildBar(); hud(); save();
+});
+// Android : le bouton retour ferme ce qui est ouvert, puis réduit l'application
+const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+if (capApp) capApp.addListener('backButton', () => {
+  if ($('#report').open) return $('#report').close();
+  if (menu.open) return menu.close();
+  if (placing) return stopPlacing();
+  if (sel) return select(null);
+  if (scene === 'world') return setScene('home');
+  save(); capApp.minimizeApp();
 });
 let resetArmed = false;
 $('#resetBtn').addEventListener('click', () => {
@@ -900,7 +972,7 @@ async function start() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) save(); else last = performance.now(); });
   window.addEventListener('pagehide', save);
   requestAnimationFrame(frame);
-  window.__roe = { S: () => S, W: () => W, cam, startPlacing, select, toTile, setScene, startRaid, foes: () => foes, sync: syncActors }; // pour les tests
+  window.__roe = { S: () => S, actors: () => actors, occ: () => occ, W: () => W, cam, startPlacing, select, toTile, setScene, startRaid, foes: () => foes, sync: syncActors }; // pour les tests
 }
 start();
 })();

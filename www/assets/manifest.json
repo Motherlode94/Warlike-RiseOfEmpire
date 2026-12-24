@@ -225,6 +225,28 @@
    "ay": 132,
    "size": 1
   },
+  "charrette_dos": {
+   "file": "charrette_dos.svg",
+   "cat": "vehicules",
+   "name": "Charrette à bras (dos)",
+   "role": "Vue arrière pour les déplacements",
+   "w": 192,
+   "h": 192,
+   "ax": 96,
+   "ay": 132,
+   "size": 1
+  },
+  "chariot_dos": {
+   "file": "chariot_dos.svg",
+   "cat": "vehicules",
+   "name": "Chariot bâché (dos)",
+   "role": "Vue arrière pour les déplacements",
+   "w": 192,
+   "h": 192,
+   "ax": 96,
+   "ay": 132,
+   "size": 1
+  },
   "catapulte": {
    "file": "catapulte.svg",
    "cat": "vehicules",

@@ -358,9 +358,17 @@ def V():
     return Sprite(192, 192, 96, 132)
 
 
-def charrette():
+def charrette(back=False):
+    """Vue de face (timons vers +x) ou de dos (timons vers -x) ; le jeu retourne l'image pour les deux autres directions."""
     s = V()
+    k = -1 if back else 1
     s.ground(-24, -16, 26, 18)
+
+    def timons():
+        s.line((22 * k, -9, 17), (44 * k, -9, 13), WOOD_D, 3)
+        s.line((22 * k, 9, 17), (44 * k, 9, 13), WOOD_D, 3)
+    if back:
+        timons()
     s.wheel(0, -15, 11, 11)
     s.box(-22, -12, 13, 22, 12, 19, WOOD)
     s.box(-22, -12, 19, 22, -9, 27, WOOD_D)
@@ -369,26 +377,31 @@ def charrette():
     s.box(2, -6, 19, 15, 7, 30, '#b0703d')
     s.box(-22, 9, 19, 22, 12, 27, WOOD_D)
     s.wheel(0, 15, 11, 11)
-    s.line((22, -9, 17), (44, -9, 13), WOOD_D, 3)
-    s.line((22, 9, 17), (44, 9, 13), WOOD_D, 3)
-    s.line((16, 10, 13), (16, 10, 1), WOOD_D, 3)
+    if not back:
+        timons()
     return s
 
 
-def chariot():
+def chariot(back=False):
     s = V()
+    k = -1 if back else 1
     s.ground(-32, -18, 34, 20)
+    if back:
+        s.line((28 * k, 0, 15), (48 * k, 0, 9), WOOD_D, 3)
     s.wheel(-17, -16, 10, 10)
     s.wheel(17, -16, 10, 10)
     s.box(-28, -13, 12, 28, 13, 24, WOOD)
-    s.arch(-26, 26, 0, 24, 13, 22, CREAM, '#31443f')
+    s.arch(-26, 26, 0, 24, 13, 22, CREAM, CREAM if back else '#31443f')
+    if back:
+        s.line((26, 0, 25), (26, 0, 44), WOOD_D, 1)
     for x in (-13, 0, 13):
         pts = [s.P(x, 13 * math.cos(t), 24 + 22 * math.sin(t)) for t in [math.pi * i / 10 for i in range(6)]]
         s.raw('<polyline points="%s" fill="none" stroke="%s" stroke-width="1.5"/>' % (' '.join('%g,%g' % p for p in pts), INK))
     s.wheel(-17, 16, 10, 10)
     s.wheel(17, 16, 10, 10)
-    s.line((28, 0, 15), (48, 0, 9), WOOD_D, 3)
-    flag(s, 27, 13, 24, 58, 14)
+    if not back:
+        s.line((28, 0, 15), (48, 0, 9), WOOD_D, 3)
+    flag(s, 27 * k - (14 if back else 0), 13, 24, 58, 14)
     return s
 
 
@@ -646,6 +659,8 @@ CATALOG = [
     ('forteresse', forteresse, 'batiments', 'Forteresse noire', 'Ennemi · 2 × 2 tuiles', 2),
     ('charrette', charrette, 'vehicules', 'Charrette à bras', 'Transport léger des ressources', 1),
     ('chariot', chariot, 'vehicules', 'Chariot bâché', 'Convoi de ravitaillement', 1),
+    ('charrette_dos', lambda: charrette(True), 'vehicules', 'Charrette à bras (dos)', 'Vue arrière pour les déplacements', 1),
+    ('chariot_dos', lambda: chariot(True), 'vehicules', 'Chariot bâché (dos)', 'Vue arrière pour les déplacements', 1),
     ('catapulte', catapulte, 'vehicules', 'Catapulte', 'Siège · dégâts de zone', 1),
     ('belier', belier, 'vehicules', 'Bélier', 'Siège · brise les portes', 1),
     ('sapin', sapin, 'props', 'Sapin', 'Bois', 1),
