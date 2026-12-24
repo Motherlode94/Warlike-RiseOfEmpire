@@ -66,7 +66,7 @@ export class Monde extends DurableObject {
     const faits = avancer(R, s, now);
     if (s.assaut) { // armée partie à l'assaut : si la session a expiré sans conclusion, elle rentre telle quelle
       const ses = this.one('SELECT debut, resultat FROM session WHERE sid = ?', s.assaut.sid);
-      if (!ses || (!ses.resultat && now - ses.debut > LOCK)) { for (const u of UNITES_ARMEE) s.unites[u] += s.assaut.armee[u] || 0; s.assaut = null; faits.push({ op: 'assaut-expire', delta: {} }); }
+      if (!ses || (!ses.resultat && now - ses.debut > LOCK)) { for (const u of UNITES_ARMEE) s.unites[u] += s.assaut.armee[u] || 0; if (s.assaut.heros) s.heros.parti = false; s.assaut = null; faits.push({ op: 'assaut-expire', delta: {} }); }
     }
     return { s, faits };
   }
@@ -97,6 +97,19 @@ export class Monde extends DurableObject {
     }
     if (op.startsWith('migration/')) return this.migration(op.slice(10), b, now);
     if (op.startsWith('eco/')) { try { return await this.economie(op.slice(4), b, now); } catch (e) { if (e instanceof Refus) return out({ error: 'commande ' + (e.i + 1) + ' refusée : ' + e.refus, commande: e.i }, 400); throw e; } }
+    if (op === 'doter') { // essais : donne des ressources, des troupes ou un âge à un royaume d'essai ; inscrit au grand livre comme une dotation
+      if (!isId(b.id)) return out({ error: 'identifiant invalide' }, 400);
+      const R = await getEngine();
+      return this.tx(() => {
+        const A = this.charger(R, b.id, now); if (!A) return out({ error: 'royaume inconnu' }, 404);
+        const d = {}; for (const k of RES) { const q = int(b.res && b.res[k], 0, 100000); if (q) { A.s.res[k] += q; d[k] = q; } }
+        for (const u in A.s.unites) { const q = int(b.unites && b.unites[u], 0, 60); if (q) A.s.unites[u] += q; }
+        if (Number.isInteger(b.age) && b.age >= 1 && b.age <= 4) A.s.age = b.age;
+        if (Array.isArray(b.batiments)) for (const t of b.batiments) if (Array.isArray(t) && R.B[t[0]]) A.s.b.push({ id: A.s.nid++, type: t[0], x: t[1] | 0, y: t[2] | 0, fin: 0 });
+        this.enregistrer(b.id, A.s, now, 'essai', A.faits.concat([{ op: 'dotation', delta: d }]));
+        return out({ etat: A.s });
+      });
+    }
     if (op === 'peupler') { // (ré)initialise les royaumes d'essai du préfixe donné : un royaume officiel complet, prêt à attaquer ou à être attaqué
       const R = await getEngine(), n = int(b.n, 1, 120), lvl = int(b.niveau || 2, 1, 4), pre = typeof b.prefixe === 'string' && /^[a-z0-9]{1,12}$/.test(b.prefixe) ? b.prefixe : 'r';
       this.tx(() => { for (let i = 0; i < n; i++) {
@@ -201,7 +214,7 @@ export class Monde extends DurableObject {
           effets.push(e);
         }
         this.enregistrer(b.id, s, now, b.appareil, effets);
-        const rep = { etat: s, effets: effets.map((e) => ({ op: e.op, delta: e.delta || {} })), lot: b.lot };
+        const rep = { etat: s, effets: effets.map((e) => (e.marche ? { op: e.op, delta: e.delta || {}, marche: e.marche } : { op: e.op, delta: e.delta || {} })), lot: b.lot, serveur: now };
         this.sql.exec('INSERT INTO eco_lot (royaume, lot, version, quand, reponse) VALUES (?, ?, ?, ?, ?)', b.id, b.lot, s.v, now, JSON.stringify(rep));
         this.sql.exec('DELETE FROM eco_lot WHERE royaume = ? AND version <= ?', b.id, s.v - 50); // on garde les cinquante derniers lots
         return out(rep);
@@ -242,14 +255,17 @@ export class Monde extends DurableObject {
     const j = this.one('SELECT jeton_sha, nom FROM joueur_test WHERE id = ?', m[1]);
     if (!j || j.jeton_sha !== await this.sha(m[2])) return out({ error: 'accès refusé' }, 401);
     b.id = m[1]; // le royaume est celui du jeton, quoi que dise la requête
-    if (op === 'etat') { const R = await getEngine(), st = this.statut(b.id); const r = await this.economie('etat', b, now); const d = await r.json(); return out({ ...d, nom: j.nom, bouclier: st.bouclier, trophees: st.trophees, serveur: now }, r.status); }
+    if (op === 'etat') { const R = await getEngine(), st = this.statut(b.id); const r = await this.economie('etat', b, now); const d = await r.json(); const subis = this.sql.exec('SELECT l.etoiles, l.butin, l.quand, j.nom FROM livre l LEFT JOIN joueur_test j ON j.id = l.attaquant WHERE l.cible = ? ORDER BY l.quand DESC LIMIT 5', b.id).toArray().map((l) => ({ par: l.nom || 'un royaume', etoiles: l.etoiles, butin: JSON.parse(l.butin), quand: l.quand }));
+      return out({ ...d, nom: j.nom, bouclier: st.bouclier, trophees: st.trophees, subis, serveur: now }, r.status); }
     if (['commandes', 'marchand', 'carte', 'livre'].includes(op)) { try { return await this.economie(op, b, now); } catch (e) { if (e instanceof Refus) return out({ error: 'commande ' + (e.i + 1) + ' refusée : ' + e.refus, commande: e.i, refus: e.refus }, 400); throw e; } }
     if (op === 'cibles') { // autres royaumes de joueurs, sans bouclier ; rien de privé
       const liste = [];
       for (const r of this.sql.exec('SELECT o.id, o.etat, j.nom, r.bouclier, r.trophees FROM officiel o JOIN joueur_test j ON j.id = o.id LEFT JOIN royaume r ON r.id = o.id WHERE o.id != ? LIMIT 60', b.id)) { if ((r.bouclier || 0) > now) continue; const e = JSON.parse(r.etat); liste.push({ id: r.id, nom: r.nom, age: e.age, trophees: r.trophees || 0, batiments: e.b.length }); }
       return out({ cibles: liste.slice(0, 12) });
     }
-    if (op === 'ouvrir') { if (typeof b.cible !== 'string' || !/^test-j-[a-f0-9]{10}$/.test(b.cible)) return out({ error: 'cible invalide' }, 400); return this.ouvrir(b, now); }
+    if (op === 'ouvrir') { // contre un joueur de test, ou contre un royaume d'entraînement (niveau 1 à 4)
+      if (b.entrainement !== undefined) { if (!Number.isInteger(b.entrainement) || b.entrainement < 1 || b.entrainement > 4) return out({ error: 'niveau d\'entraînement invalide' }, 400); delete b.cible; return this.ouvrir(b, now); }
+      if (typeof b.cible !== 'string' || !/^test-j-[a-f0-9]{10}$/.test(b.cible)) return out({ error: 'cible invalide' }, 400); return this.ouvrir(b, now); }
     if (op === 'conclure') return this.conclure(b, now);
     if (op === 'abandonner') return this.abandonner(b, now);
     return out({ error: 'route inconnue' }, 404);
@@ -295,31 +311,42 @@ export class Monde extends DurableObject {
   sauver(id, s, now, faits) { if (faits.length) this.enregistrer(id, s, now, 'serveur', faits); }
 
   async ouvrir(b, now) { // fige la cible, retire l'armée des troupes officielles de l'attaquant, tire la graine et pose le verrou : une transaction
-    if (!isId(b.id) || !isId(b.cible) || b.id === b.cible) return out({ error: 'identifiants invalides' }, 400);
+    const bot = Number.isInteger(b.entrainement) && b.entrainement >= 1 && b.entrainement <= 4 ? b.entrainement : 0; // royaume d'entraînement : pas de cible réelle, pas de verrou
+    if (!isId(b.id) || (!bot && (!isId(b.cible) || b.id === b.cible))) return out({ error: 'identifiants invalides' }, 400);
     const R = await getEngine();
     return this.tx(() => {
-      const A = this.charger(R, b.id, now), T = this.charger(R, b.cible, now);
+      const A = this.charger(R, b.id, now), T = bot ? { s: null, faits: [] } : this.charger(R, b.cible, now);
       if (!A || !T) return out({ error: 'royaume inconnu' }, 404);
       const me = A.s, cible = T.s, army = {}; let n = 0;
       for (const u of UNITES_ARMEE) { const q = Number(b.army && b.army[u]) || 0; if (!Number.isInteger(q) || q < 0 || q > 60) return out({ error: 'armée illisible' }, 400); army[u] = q; n += q; }
       if (!n) return out({ error: 'armée vide' }, 400);
       for (const u of UNITES_ARMEE) if (army[u] > me.unites[u]) return out({ error: 'armée refusée : ' + army[u] + ' ' + R.U[u].plural + ' demandés, ' + me.unites[u] + ' dans le royaume officiel' }, 400);
       if (me.assaut) return out({ error: 'une armée est déjà partie à l\'assaut' }, 409);
+      const heros = b.hero === true && me.age >= 2 && !me.heros.parti; // le chevalier ne part que s'il est au royaume
+      const depart = (cible_id, snap, loot) => {
+        const sid = crypto.randomUUID().replace(/-/g, ''), seed = 1 + (crypto.getRandomValues(new Uint32Array(1))[0] % 2e9);
+        for (const u of UNITES_ARMEE) me.unites[u] -= army[u];
+        if (heros) me.heros.parti = true;
+        me.assaut = { sid, armee: army, heros };
+        this.enregistrer(b.id, me, now, 'serveur', A.faits.concat([{ op: 'assaut-depart', delta: {} }]));
+        this.sql.exec('INSERT INTO session (sid, attaquant, cible, donnees, debut) VALUES (?, ?, ?, ?, ?)', sid, b.id, cible_id, JSON.stringify({ snap, loot, army, age: me.age, tech: me.tech, seed, hero: heros, heroLvl: me.heros.niv }), now);
+        return { sid, seed, snap, loot, army, age: me.age, tech: me.tech, hero: heros, heroLvl: me.heros.niv };
+      };
+      if (bot) {
+        if (this.one('SELECT sid FROM session WHERE attaquant = ? AND cible = ? AND debut > ?', b.id, 'entrainement-' + bot, now - 600e3)) return out({ error: 'ce royaume d\'entraînement se relève : revenez dans dix minutes' }, 429);
+        const e = R.entrainement(bot); return out(depart('entrainement-' + bot, e.snap, e.loot));
+      }
       const st = this.statut(b.cible);
       if (st.bouclier > now) return out({ error: 'ce royaume est protégé par un bouclier' }, 409);
       if (st.verrou_sid && st.verrou_fin > now) return out({ error: 'ce royaume est déjà attaqué' }, 409);
       if (this.one('SELECT sid FROM session WHERE attaquant = ? AND cible = ? AND debut > ?', b.id, b.cible, now - RETRY)) return out({ error: 'même cible attaquée il y a moins de 30 minutes' }, 429);
-      const sid = crypto.randomUUID().replace(/-/g, ''), seed = 1 + (crypto.getRandomValues(new Uint32Array(1))[0] % 2e9);
       const g = cible.garnison || { lancier: cible.unites.lancier, archer: cible.unites.archer };
       const snap = { seed: cible.graine, gone: [], b: cible.b.filter((x) => x.fin <= now).map((x) => [x.type, x.x, x.y]), army: { lancier: g.lancier, archer: g.archer, catapulte: 0 }, res: { ...cible.res }, tech: cible.tech.slice(), age: cible.age };
       const loot = {}; for (const k of RES) loot[k] = Math.min(Math.floor(snap.res[k] * 0.25), [0, 300, 600, 1000, 1500][cible.age]);
-      for (const u of UNITES_ARMEE) me.unites[u] -= army[u];
-      me.assaut = { sid, armee: army };
-      this.enregistrer(b.id, me, now, 'serveur', A.faits.concat([{ op: 'assaut-depart', delta: {} }]));
+      const d = depart(b.cible, snap, loot);
       this.sauver(b.cible, cible, now, T.faits);
-      this.sql.exec('INSERT INTO session (sid, attaquant, cible, donnees, debut) VALUES (?, ?, ?, ?, ?)', sid, b.id, b.cible, JSON.stringify({ snap, loot, army, age: me.age, tech: me.tech, seed }), now);
-      this.sql.exec('UPDATE royaume SET verrou_sid = ?, verrou_fin = ? WHERE id = ?', sid, now + LOCK, b.cible);
-      return out({ sid, seed, snap, loot, army, age: me.age });
+      this.sql.exec('UPDATE royaume SET verrou_sid = ?, verrou_fin = ? WHERE id = ?', d.sid, now + LOCK, b.cible);
+      return out(d);
     });
   }
 
@@ -334,7 +361,7 @@ export class Monde extends DurableObject {
         this.sql.exec('UPDATE session SET resultat = ? WHERE sid = ?', JSON.stringify({ abandon: true, stars: 0 }), b.sid);
         this.sql.exec('UPDATE royaume SET verrou_sid = NULL, verrou_fin = 0 WHERE id = ? AND verrou_sid = ?', s.cible, b.sid);
         const A = this.charger(R, s.attaquant, now);
-        if (A && A.s.assaut && A.s.assaut.sid === b.sid) { for (const u of UNITES_ARMEE) A.s.unites[u] += A.s.assaut.armee[u] || 0; A.s.assaut = null; this.enregistrer(s.attaquant, A.s, now, 'serveur', A.faits.concat([{ op: 'assaut-abandon', delta: {} }])); }
+        if (A && A.s.assaut && A.s.assaut.sid === b.sid) { for (const u of UNITES_ARMEE) A.s.unites[u] += A.s.assaut.armee[u] || 0; if (A.s.assaut.heros) A.s.heros.parti = false; A.s.assaut = null; this.enregistrer(s.attaquant, A.s, now, 'serveur', A.faits.concat([{ op: 'assaut-abandon', delta: {} }])); }
       }
       return out({ ok: true });
     });
@@ -351,10 +378,20 @@ export class Monde extends DurableObject {
     if (!log) return out({ error: 'journal d\'ordres illisible' }, 400);
     const d = JSON.parse(s.donnees), R = await getEngine();
     if ((log.length ? log[log.length - 1].t : 0) * R.STEP * 1000 > now - s.debut + 5000) return out({ error: 'journal d\'ordres en avance sur l\'horloge' }, 400);
-    const r = R.replaySiege({ snap: d.snap, loot: d.loot, army: d.army, hero: false, tech: d.tech || [], age: d.age, heroLvl: 1, seed: d.seed, log });
-    const res = { stars: r.stars, loot: r.loot, left: r.left, frac: r.frac, ticks: r.ticks };
+    const r = R.replaySiege({ snap: d.snap, loot: d.loot, army: d.army, hero: !!d.hero, tech: d.tech || [], age: d.age, heroLvl: d.heroLvl || 1, seed: d.seed, log });
+    const res = { stars: r.stars, loot: r.loot, left: r.left, frac: r.frac, ticks: r.ticks, hero: !!r.hero };
+    const bot = s.cible.startsWith('entrainement-');
     console.log(JSON.stringify({ roe: 'conclure', tours: r.ticks, etoiles: r.stars })); // repère dans les journaux : cette exécution de l'objet affiche son temps CPU natif
     return this.tx(() => {
+      if (bot) { // royaume d'entraînement : le butin est fixé par le niveau, personne n'est pillé, ni trophée ni bouclier
+        const A = this.charger(R, s.attaquant, now); if (!A) throw new Error('royaume officiel disparu en cours d\'assaut');
+        const gain = {}; for (const k of RES) { const q = res.stars > 0 ? Math.floor(res.loot[k] || 0) : 0; if (q > 0) { A.s.res[k] += q; gain[k] = q; } }
+        res.loot = { food: gain.food || 0, wood: gain.wood || 0, stone: gain.stone || 0, gold: gain.gold || 0 };
+        if (A.s.assaut && A.s.assaut.sid === s.sid) { for (const u of UNITES_ARMEE) A.s.unites[u] += res.left[u] || 0; if (A.s.assaut.heros) A.s.heros.parti = false; A.s.assaut = null; }
+        this.enregistrer(s.attaquant, A.s, now, 'serveur', A.faits.concat([{ op: 'butin-entrainement', delta: gain, sid: s.sid }]));
+        this.sql.exec('UPDATE session SET resultat = ? WHERE sid = ?', JSON.stringify(res), s.sid);
+        return out(res);
+      }
       const A = this.charger(R, s.attaquant, now), T = this.charger(R, s.cible, now);
       if (!A || !T) throw new Error('royaume officiel disparu en cours d\'assaut');
       const pris = {}, perdu = {};
@@ -363,7 +400,7 @@ export class Monde extends DurableObject {
       this.sql.exec('INSERT INTO livre (sid, cible, attaquant, etoiles, butin, quand) VALUES (?, ?, ?, ?, ?, ?)', s.sid, s.cible, s.attaquant, res.stars, JSON.stringify(res.loot), now);
       this.enregistrer(s.cible, T.s, now, 'serveur', T.faits.concat([{ op: 'pillage', delta: perdu, sid: s.sid }]));
       if (b.panne === true) throw new Error('panne simulée au milieu de la transaction'); // essai de retour en arrière
-      if (A.s.assaut && A.s.assaut.sid === s.sid) { for (const u of UNITES_ARMEE) A.s.unites[u] += res.left[u] || 0; A.s.assaut = null; }
+      if (A.s.assaut && A.s.assaut.sid === s.sid) { for (const u of UNITES_ARMEE) A.s.unites[u] += res.left[u] || 0; if (A.s.assaut.heros) A.s.heros.parti = false; A.s.assaut = null; }
       this.enregistrer(s.attaquant, A.s, now, 'serveur', A.faits.concat([{ op: 'butin-assaut', delta: pris, sid: s.sid }]));
       this.statut(s.attaquant);
       this.sql.exec('UPDATE royaume SET bouclier = CASE WHEN ? > 0 THEN ? ELSE bouclier END, verrou_sid = NULL, verrou_fin = 0 WHERE id = ?', res.stars, now + SHIELD, s.cible);

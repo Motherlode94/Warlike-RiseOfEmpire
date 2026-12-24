@@ -1,11 +1,12 @@
 /* Warlike – Rise of Empire · mode connecté expérimental (0.10.0)
  * Chargé seulement avec index.html?connecte : sans ce paramètre, le jeu public reste tel quel (0.9.1).
- * Le jeu continue de simuler le royaume à l'écran ; ce fichier soumet chaque action du joueur au serveur autoritaire
- * (worker/), qui valide et garde l'état officiel. Les stocks affichés sont ceux du serveur dès que plus rien n'est en attente.
+ * Le jeu continue d'animer le royaume à l'écran ; ce fichier soumet chaque action du joueur au serveur autoritaire
+ * (worker/), qui valide et garde l'état officiel. L'écran est réaligné sur l'état officiel dès que plus rien n'est en attente.
  *   1. couche API : un seul point de passage vers le serveur ;
  *   2. file de commandes : lots identifiés, conservés dans le navigateur, renvoyés jusqu'à réponse ;
- *   3. synchronisation : conflits de version, refus, coupures, reprise ;
- *   4. interface : état du lien, dernière synchronisation, commandes en attente, erreurs.
+ *   3. synchronisation : conflits de version, refus, coupures, reprise, réalignement des bâtiments et des unités ;
+ *   4. marchand, expéditions, chevalier, assauts, trophées, boucliers, primes ;
+ *   5. interface : pastille et panneau d'état.
  * Aucun secret ici : le joueur saisit son code de testeur une fois, seul son jeton personnel est gardé dans ce navigateur.
  */
 (() => {
@@ -16,11 +17,13 @@ const param = new URLSearchParams(location.search), POSTE = ['localhost', '127.0
 // sinon un lien piégé pourrait envoyer le jeton du joueur ailleurs.
 const BASE = POSTE && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(param.get('serveur') || '') ? param.get('serveur') : 'https://warlike-riseofempire-runtime.warlikeofficiel.workers.dev';
 const K_ID = 'warlike-roe-connecte', K_FILE = 'warlike-roe-connecte-file';
-const RES = ['food', 'wood', 'stone', 'gold'];
+const RES = ['food', 'wood', 'stone', 'gold'], NOM_RES = { food: 'nourriture', wood: 'bois', stone: 'pierre', gold: 'or' };
+const AUTO = 20000; // au plus une déclaration automatique (récolte, primes, effectifs) toutes les 20 s : le quota gratuit du serveur est compté
 const lire = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
 const ecrire = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* stockage indisponible */ } };
 const lotId = () => 'lot-' + Math.random().toString(36).slice(2, 10) + '-' + Date.now().toString(36);
 const appareil = /Android/i.test(navigator.userAgent) ? (Math.min(screen.width, screen.height) >= 600 ? 'tablette' : 'android') : /iPad|iPhone/i.test(navigator.userAgent) ? 'ios' : 'pc';
+const zero = () => ({ food: 0, wood: 0, stone: 0, gold: 0 });
 
 // ------------------------------------------------------------------ 1. couche API
 const api = {
@@ -35,16 +38,44 @@ const api = {
     } catch (e) { return { status: 0, error: 'serveur injoignable' }; } finally { clearTimeout(minuteur); }
   },
 };
+const jeton = () => L.moi.id + '.' + L.moi.jeton;
 const etatValide = (e) => !!e && Number.isInteger(e.v) && e.res && RES.every((k) => Number.isFinite(e.res[k])) && Array.isArray(e.b) && e.unites; // schéma minimal d'un état officiel
 
 // ------------------------------------------------------------------ 2. file de commandes
-const L = { moi: lire(K_ID), actif: false, etat: 'local', v: 0, officiel: null, file: [], recolte: { food: 0, wood: 0, stone: 0, gold: 0 }, dernier: 0, derniereRecolte: 0, erreurs: [], conflits: 0, rejoues: 0, envoi: false, prochain: 0, recul: 0, extra: {} };
-{ const f = lire(K_FILE); if (f && Array.isArray(f.file)) { L.file = f.file.filter((x) => x && typeof x.lot === 'string' && Array.isArray(x.cmds)); if (f.recolte) for (const k of RES) L.recolte[k] = Number(f.recolte[k]) || 0; } }
-const garder = () => ecrire(K_FILE, { file: L.file, recolte: L.recolte });
+const L = { moi: lire(K_ID), actif: false, etat: 'local', v: 0, officiel: null, file: [], recolte: zero(), pertes: zero(), or: 0, dernier: 0, dernierAuto: 0, erreurs: [], journal: [], conflits: 0, rejoues: 0, rebatis: 0, ajustes: 0, envoi: false, prochain: 0, recul: 0,
+  extra: {}, decalage: 0, marchand: null, marchandT: 0, cibles: [], ciblesT: 0, autre: false, recenser: false, vu: Number(lire(K_ID + '-vu')) || 0 };
+{ const f = lire(K_FILE); if (f && Array.isArray(f.file)) { L.file = f.file.filter((x) => x && typeof x.lot === 'string' && Array.isArray(x.cmds)); for (const k of RES) { L.recolte[k] = Number(f.recolte && f.recolte[k]) || 0; L.pertes[k] = Number(f.pertes && f.pertes[k]) || 0; } L.or = Number(f.or) || 0; } }
+const garder = () => ecrire(K_FILE, { file: L.file, recolte: L.recolte, pertes: L.pertes, or: L.or });
 const erreur = (t) => { L.erreurs.unshift({ quand: Date.now(), texte: String(t).slice(0, 160) }); L.erreurs.length = Math.min(L.erreurs.length, 8); };
+const maintenant = () => Date.now() + L.decalage; // heure du serveur, estimée
+const heure = (r) => { if (Number.isFinite(r.serveur)) L.decalage = r.serveur - Date.now(); };
 const lien = { // ce que le jeu appelle
-  cmd(c, bat) { if (!L.actif) return; if (bat) c.ref = { type: bat.type, x: bat.x, y: bat.y }; L.file.push({ lot: lotId(), cmds: [c], essais: 0 }); garder(); peindre(); pousser(); },
+  cmd(c, bat, local) { if (!L.actif) return; if (bat) c.ref = { type: bat.type, x: bat.x, y: bat.y }; L.file.push({ lot: lotId(), cmds: [c], essais: 0, local: local || null }); garder(); peindre(); pousser(); },
   recolte(res, n) { if (L.actif && RES.includes(res) && n > 0) L.recolte[res] += n; },
+  prime(n) { if (L.actif && n > 0) L.or += n; },                                   // or des combats, déclaré au serveur qui le borne
+  perte(res, n) { if (L.actif && RES.includes(res) && n > 0) L.pertes[res] += n; }, // mise à sac par un raid
+  maintenant,
+  sync() { L.prochain = 0; L.dernierAuto = 0; pousser(true); },
+  offres() { // offres du marchand décidées par le serveur ; null tant qu'elles ne sont pas connues
+    const m = L.marchand; if (!m || maintenant() >= m.fin) { marchand(); return null; }
+    return m.offres.map((o) => ({ a: o.donne, n: o.quantite, b: o.recoit, m: o.gain, left: o.reste, i: o.i, passage: m.passage }));
+  },
+  cibles() { if (Date.now() - L.ciblesT > 30000) cibles(); return L.cibles; },
+  async ouvrir(m) { // session d'assaut ouverte par le serveur ; les commandes en attente partent d'abord, pour que l'armée officielle soit à jour
+    if (!L.actif) return { status: 400, error: 'mode local' };
+    for (let i = 0; i < 20 && (L.file.length || L.envoi); i++) { L.prochain = 0; await pousser(true); await new Promise((r) => setTimeout(r, 150)); }
+    if (L.file.length) return { status: 0 };
+    const corps = { army: m.units, hero: !!m.hero }; if (m.rival.bot) corps.entrainement = m.rival.lvl; else corps.cible = m.rival.id;
+    const r = await api.appel('ouvrir', corps, jeton());
+    if (r.status === 200 && r.sid) L.officiel = null; // l'armée a quitté le royaume officiel : relu à la fin de l'assaut
+    return r;
+  },
+  async conclure(m) { // résultat officiel : le serveur rejoue les ordres
+    const r = await api.appel('conclure', { sid: m.sid, log: m.log }, jeton());
+    if (r.status !== 200 || !Number.isInteger(r.stars)) { const e = new Error(r.error || 'serveur injoignable'); e.status = r.status === 200 ? 500 : r.status; throw e; }
+    L.officiel = null; L.ciblesT = 0; setTimeout(() => lien.sync(), 50);
+    return r;
+  },
 };
 function resoudre(c) { // traduit une commande du jeu en commande du serveur ; null si le bâtiment visé n'est pas encore connu du serveur
   const o = { ...c }; delete o.ref;
@@ -52,52 +83,107 @@ function resoudre(c) { // traduit une commande du jeu en commande du serveur ; n
   if (c.k === 'construire') return o;
   const b = (L.officiel ? L.officiel.b : []).find((x) => x.type === c.ref.type && x.x === c.ref.x && x.y === c.ref.y);
   if (!b) return null;
-  if (c.k === 'demolir') o.id = b.id; else o.b = b.id;
+  if (c.k === 'demolir' || c.k === 'ruine') o.id = b.id; else o.b = b.id;
   return o;
 }
+const NOMS = { construire: (c) => 'Construction : ' + c.type, demolir: () => 'Démolition', former: (c) => 'Formation : ' + c.u, rechercher: (c) => 'Recherche : ' + c.id, age: () => 'Passage d\'âge', echange: () => 'Échange avec le marchand', expedition: () => 'Départ en expédition', quete: () => 'Objectif atteint', refugie: () => 'Réfugié', ruine: () => 'Bâtiment perdu', recolte: () => 'Récolte et effectifs' };
+const nomCmd = (c) => (NOMS[c.k] ? NOMS[c.k](c) : c.k);
 
 // ------------------------------------------------------------------ 3. synchronisation
-function adopter(e, extra) { // l'état officiel fait foi ; les stocks s'affichent dès que plus rien n'est en attente
-  L.officiel = e; L.v = e.v; L.dernier = Date.now(); L.etat = 'connecté'; L.recul = 0; if (extra) L.extra = extra;
-  if (!L.file.length) {
-    // Un autre appareil a bâti ou démoli : le royaume affiché est rebâti à partir de l'état officiel (même carte, mêmes bâtiments).
-    const officielle = e.b.map((b) => b.type + ':' + b.x + ':' + b.y).sort().join('|');
-    if (R.signature() !== officielle || R.S().seed !== e.graine) { for (const k of RES) L.recolte[k] = 0; R.depuisOfficiel(e, Date.now()); L.rebatis = (L.rebatis || 0) + 1; }
-    else { const r = {}; for (const k of RES) r[k] = e.res[k] + L.recolte[k]; R.officiel(r); } // la récolte pas encore déclarée reste affichée
+const vueMarche = (m) => ({ id: m.id, depart: m.depart, arrivee: m.arrivee, retour: m.retour, victoire: m.victoire, restants: m.restants, pertes: m.pertes, tues: m.tues, butin: m.butin, niveau: m.niveau });
+function ecran(e) { // réaligne l'écran sur l'état officiel ; seulement quand plus aucune commande n'attend
+  if (R.siege() || L.file.length) return;
+  const st = R.S();
+  if (st.seed !== e.graine) { // autre appareil, ou première ouverture : le royaume affiché est rebâti (même carte, mêmes bâtiments)
+    for (const k of RES) { L.recolte[k] = 0; L.pertes[k] = 0; } L.or = 0;
+    R.depuisOfficiel(e, maintenant()); L.rebatis++;
+  } else {
+    const locales = R.marches(), calme = !locales.length && !(e.marches || []).length && !e.assaut;
+    const sig = e.b.map((b) => b.type + ':' + b.x + ':' + b.y).sort().join('|');
+    const r = R.reconcilier(e, maintenant(), { armee: calme, confiance: L.autre || R.signature() !== sig });
+    L.ajustes += r.n; if (r.manque) L.recenser = true; // des unités sont tombées ici : le serveur en est informé au prochain envoi
+    const s = {}; for (const k of RES) s[k] = Math.max(0, e.res[k] + L.recolte[k] - L.pertes[k] + (k === 'gold' ? L.or : 0)); // ce qui n'est pas encore déclaré reste affiché
+    R.officiel(s);
   }
+  L.autre = false;
+  R.heros(e.heros);
+  // expéditions : chaque marche locale validée par le serveur reçoit son résultat officiel ; une marche inconnue du serveur rentre
+  const prises = new Set(R.marches().filter((m) => m.off).map((m) => m.off.id));
+  for (const m of R.marches().filter((x) => x.srv && !x.off)) {
+    const o = (e.marches || []).find((x) => x.noeud === m.node && !prises.has(x.id));
+    if (o) { prises.add(o.id); R.marche(m.id, vueMarche(o)); } else R.marche(m.id, null);
+  }
+}
+function adopter(e, extra) { // l'état officiel fait foi
+  L.officiel = e; L.v = e.v; L.dernier = Date.now(); L.etat = 'connecté'; L.recul = 0;
+  if (extra) {
+    L.extra = extra;
+    for (const p of (extra.subis || []).slice().reverse()) if (p.quand > L.vu) { // pillages subis depuis la dernière visite
+      const n = RES.reduce((q, k) => q + (p.butin[k] || 0), 0);
+      L.journal.unshift({ quand: p.quand, texte: 'Pillé par ' + p.par + ' : ' + n + ' ressources perdues, ' + p.etoiles + ' étoile' + (p.etoiles > 1 ? 's' : '') }); L.journal.length = Math.min(L.journal.length, 8);
+      R.toast('Votre royaume a été pillé par ' + p.par + ' : ' + n + ' ressources perdues'); L.vu = p.quand; ecrire(K_ID + '-vu', L.vu);
+    }
+  }
+  ecran(e);
 }
 function reculer(motif) { L.etat = 'hors ligne'; L.recul = Math.min(60000, L.recul ? L.recul * 2 : 2000); L.prochain = Date.now() + L.recul; L.motif = motif; }
 async function relire() {
-  const r = await api.appel('etat', {}, L.moi.id + '.' + L.moi.jeton);
-  if (r.status === 200 && etatValide(r.etat)) { adopter(r.etat, { bouclier: r.bouclier, trophees: r.trophees, nom: r.nom }); return true; }
+  const r = await api.appel('etat', {}, jeton());
+  if (r.status === 200 && etatValide(r.etat)) { heure(r); if (r.etat.v !== L.v) L.autre = true; /* quelqu'un d'autre a écrit (autre appareil, serveur) : l'état officiel est suivi tel quel */ adopter(r.etat, { bouclier: r.bouclier, trophees: r.trophees, nom: r.nom, subis: r.subis }); return true; }
   if (r.status === 401) { L.etat = 'erreur'; erreur('Identité refusée par le serveur : ce navigateur doit s\'inscrire à nouveau'); L.prochain = Date.now() + 3600e3; return false; }
   if (r.status === 200) { L.etat = 'erreur'; erreur('Réponse inattendue du serveur à la lecture du royaume'); L.prochain = Date.now() + 30000; return false; }
   reculer(r.error || 'statut ' + r.status); return false;
 }
+async function marchand() { // offres du passage courant (elles changent toutes les dix minutes)
+  if (!L.actif || !L.moi || Date.now() - L.marchandT < 5000) return; L.marchandT = Date.now();
+  const r = await api.appel('marchand', {}, jeton());
+  if (r.status === 200 && Array.isArray(r.offres)) L.marchand = { passage: r.passage, fin: r.fin, offres: r.offres };
+}
+async function cibles() { // autres royaumes attaquables
+  if (!L.actif || !L.moi) return; L.ciblesT = Date.now();
+  const r = await api.appel('cibles', {}, jeton());
+  if (r.status === 200 && Array.isArray(r.cibles)) { L.cibles = r.cibles.map((c) => ({ id: c.id, name: c.nom, age: c.age, power: c.trophees })); R.rivaux(L.cibles); }
+}
+function lotAuto() { // récolte, primes de combat, pertes aux raids et effectifs, en un seul envoi
+  const cmds = [], res = {}; for (const k of RES) { res[k] = Math.floor(L.recolte[k]); L.recolte[k] -= res[k]; }
+  cmds.push({ k: 'recolte', res });
+  const or = Math.floor(L.or); if (or > 0) { cmds.push({ k: 'prime', or }); L.or -= or; }
+  const p = {}; let perdu = 0; for (const k of RES) { p[k] = Math.floor(L.pertes[k]); L.pertes[k] -= p[k]; perdu += p[k]; }
+  if (perdu > 0) cmds.push({ k: 'perte', res: p });
+  cmds.push({ k: 'recensement', unites: R.compte() });
+  L.file.push({ lot: lotId(), cmds, essais: 0, auto: true }); L.dernierAuto = Date.now(); L.recenser = false; garder();
+}
 async function pousser(force) {
-  if (!L.actif || !L.moi || L.envoi || (!force && Date.now() < L.prochain)) return;
+  if (!L.actif || !L.moi || L.envoi || R.siege() || (!force && Date.now() < L.prochain)) return; // pendant un assaut, l'écran montre le royaume attaqué : rien n'est envoyé
   L.envoi = true; peindre();
   try {
     if (!L.officiel && !(await relire())) return;
+    if (!L.marchand || maintenant() >= L.marchand.fin) marchand();
+    if (Date.now() - L.ciblesT > 120000) cibles();
     for (let tour = 0; tour < 40; tour++) {
-      if (!L.file.length) { // rien en attente : déclaration périodique de la récolte et recensement des troupes
-        const du = RES.some((k) => L.recolte[k] >= 1), tard = Date.now() - L.derniereRecolte > 30000;
-        if (!du && !(tard && force)) { if (tard && Date.now() - L.dernier > 60000) await relire(); break; }
-        const res = {}; for (const k of RES) { res[k] = Math.floor(L.recolte[k]); L.recolte[k] -= res[k]; }
-        L.file.push({ lot: lotId(), cmds: [{ k: 'recolte', res }, { k: 'recensement', unites: R.compte() }], essais: 0, auto: true }); L.derniereRecolte = Date.now(); garder();
+      if (!L.file.length) {
+        const du = RES.some((k) => L.recolte[k] >= 1 || L.pertes[k] >= 1) || L.or >= 1 || L.recenser, age = Date.now() - L.dernierAuto;
+        if (!(du && age > AUTO) && !(force && age > AUTO) && !(force && du && !L.dernierAuto)) { if (Date.now() - L.dernier > 90000) await relire(); break; }
+        lotAuto();
       }
       const lot = L.file[0], cmds = lot.cmds.map(resoudre);
       if (cmds.includes(null)) { // vise un bâtiment que le serveur ne connaît pas (sa construction a été refusée, par exemple)
         lot.essais = (lot.essais || 0) + 1;
-        if (lot.essais >= 3) { L.file.shift(); garder(); erreur('Commande abandonnée : le serveur ne connaît pas le bâtiment visé (' + lot.cmds[0].k + ')'); continue; }
+        if (lot.essais >= 3) { L.file.shift(); garder(); erreur('Commande abandonnée : le serveur ne connaît pas le bâtiment visé (' + nomCmd(lot.cmds[0]) + ')'); continue; }
         if (!(await relire())) break; continue;
       }
-      const r = await api.appel('commandes', { v: L.v, lot: lot.lot, cmds, appareil }, L.moi.id + '.' + L.moi.jeton);
-      if (r.status === 200 && etatValide(r.etat)) { L.file.shift(); garder(); if (r.rejoue) L.rejoues++; adopter(r.etat); continue; }
-      if (r.status === 409 && etatValide(r.etat)) { L.conflits++; L.officiel = r.etat; L.v = r.etat.v; continue; } // un autre appareil a joué : on se recale et on renvoie le même lot
-      if (r.status === 400) { // refus du serveur : la commande n'aura pas lieu, les stocks officiels sont rétablis à l'écran
-        L.file.shift(); garder(); erreur('Refusé par le serveur : ' + (r.refus || r.error || lot.cmds[0].k)); R.toast('Refusé par le serveur : ' + (r.refus || 'commande invalide'));
-        if (lot.auto && lot.cmds[0].k === 'recolte') { /* récolte illisible : abandonnée */ }
+      const r = await api.appel('commandes', { v: L.v, lot: lot.lot, cmds, appareil }, jeton());
+      if (r.status === 200 && etatValide(r.etat)) {
+        heure(r); L.file.shift(); garder(); if (r.rejoue) L.rejoues++;
+        if (lot.local && lot.local.marche) { const ef = (r.effets || []).find((x) => x.op === 'expedition'), o = ef && (r.etat.marches || []).find((x) => x.id === ef.marche); if (o) R.marche(lot.local.marche, vueMarche(o)); }
+        if (lot.cmds.some((c) => c.k === 'echange')) L.marchand = null; // les quantités restantes ont changé
+        adopter(r.etat); continue;
+      }
+      if (r.status === 409 && etatValide(r.etat)) { L.conflits++; L.autre = true; L.officiel = r.etat; L.v = r.etat.v; continue; } // un autre appareil a joué : on se recale et on renvoie le même lot
+      if (r.status === 400) { // refus du serveur : la commande n'aura pas lieu, l'écran est réaligné sur l'état officiel
+        L.file.shift(); garder();
+        if (!lot.auto) { erreur('Refusé par le serveur : ' + nomCmd(lot.cmds[0]) + ' (' + (r.refus || r.error || 'commande invalide') + ')'); R.toast('Refusé par le serveur : ' + (r.refus || 'commande invalide')); }
+        if (lot.local && lot.local.marche) R.marche(lot.local.marche, null);
         if (!(await relire())) break; continue;
       }
       if (r.status === 401) { L.etat = 'erreur'; erreur('Identité refusée par le serveur'); L.prochain = Date.now() + 3600e3; break; }
@@ -107,21 +193,31 @@ async function pousser(force) {
   } finally { L.envoi = false; peindre(); }
 }
 
-// ------------------------------------------------------------------ 4. interface
+// ------------------------------------------------------------------ 5. interface
 const $ = (q) => document.querySelector(q);
 const style = document.createElement('style');
-style.textContent = '#lienBtn{background:#1e2e2a;color:#eef3ee;border-color:#31443f}#lienBtn i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:#8a8a8a}#lienBtn.ok i{background:#5fd068}#lienBtn.sync i{background:#e8b93a}#lienBtn.ko i{background:#ff6e5a}#lienDlg{max-width:440px;width:calc(100% - 32px)}#lienDlg dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0 0 12px;font-size:14px}#lienDlg dt{color:#b7c9bf}#lienDlg dd{margin:0}#lienDlg ul{margin:0 0 12px;padding-left:18px;font-size:13px;color:#ffb3a6}#lienDlg input{width:100%;box-sizing:border-box;min-height:48px;border-radius:12px;border:1px solid #31443f;background:#16221f;color:#eef3ee;padding:0 12px;font:inherit;font-size:16px;margin:0 0 10px;-webkit-user-select:text;user-select:text}';
+style.textContent = '#lienBtn{background:#1e2e2a;color:#eef3ee;border-color:#31443f}#lienBtn i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:#8a8a8a}#lienBtn.ok i{background:#5fd068}#lienBtn.sync i{background:#e8b93a}#lienBtn.ko i{background:#ff6e5a}#lienBtn b{font-weight:600;color:#e8b93a;margin-left:8px}' +
+  '#lienDlg{max-width:460px;width:calc(100% - 32px);max-height:calc(100% - 32px);overflow:auto}#lienDlg h3{margin:14px 0 6px;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:#b7c9bf}#lienDlg dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0;font-size:14px}#lienDlg dt{color:#b7c9bf}#lienDlg dd{margin:0}#lienDlg ul{margin:0;padding-left:18px;font-size:13px}#lienDlg ul.ko{color:#ffb3a6}#lienDlg .row{margin-top:16px;flex-wrap:wrap}' +
+  '#lienDlg input{width:100%;box-sizing:border-box;min-height:48px;border-radius:12px;border:1px solid #31443f;background:#16221f;color:#eef3ee;padding:0 12px;font:inherit;font-size:16px;margin:0 0 10px;-webkit-user-select:text;user-select:text}';
 document.head.appendChild(style);
 const btn = document.createElement('button'); btn.id = 'lienBtn'; btn.className = 'chip act'; $('#acts').appendChild(btn);
 const dlg = document.createElement('dialog'); dlg.id = 'lienDlg'; document.body.appendChild(dlg);
-const il = (t) => { const s = Math.round((Date.now() - t) / 1000); return !t ? 'jamais' : s < 5 ? 'à l\'instant' : s < 90 ? 'il y a ' + s + ' s' : 'il y a ' + Math.round(s / 60) + ' min'; };
+const il = (t) => { const s = Math.round((Date.now() - t) / 1000); return !t ? 'jamais' : s < 5 ? 'à l\'instant' : s < 90 ? 'il y a ' + s + ' s' : s < 5400 ? 'il y a ' + Math.round(s / 60) + ' min' : 'il y a ' + Math.round(s / 3600) + ' h'; };
+const duree = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ' min ' + String(s % 60).padStart(2, '0') + ' s'; };
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const bouclier = () => (L.extra.bouclier || 0) - maintenant();
+let peint = '';
 function peindre() {
   const n = L.file.length, etat = !L.actif ? 'local' : L.envoi ? 'synchronisation' : L.etat;
-  btn.className = 'chip act ' + (etat === 'connecté' ? 'ok' : etat === 'synchronisation' ? 'sync' : etat === 'local' ? '' : 'ko');
-  btn.innerHTML = '<i></i>' + (etat === 'local' ? 'Mode local' : etat === 'connecté' ? 'Connecté' : etat === 'synchronisation' ? 'Synchronisation…' : etat === 'hors ligne' ? 'Hors ligne' : 'Erreur') + (L.actif && n ? ' · ' + n + ' en attente' : '');
-  btn.dataset.etat = etat; btn.dataset.attente = n;
-  if (dlg.open) detail();
+  const texte = (etat === 'local' ? 'Mode local' : etat === 'connecté' ? 'Connecté' : etat === 'synchronisation' ? 'Synchronisation…' : etat === 'hors ligne' ? 'Hors ligne' : 'Erreur') + (L.actif && n ? ' · ' + n + ' en attente' : '');
+  const plus = L.actif && L.officiel ? '<b>' + (L.extra.trophees || 0) + ' trophées' + (bouclier() > 0 ? ' · bouclier' : '') + '</b>' : '';
+  if (peint !== etat + texte + plus) { // ne réécrit le bouton que s'il change
+    peint = etat + texte + plus;
+    btn.className = 'chip act ' + (etat === 'connecté' ? 'ok' : etat === 'synchronisation' ? 'sync' : etat === 'local' ? '' : 'ko');
+    btn.innerHTML = '<i></i>' + texte + plus; btn.dataset.etat = etat; btn.dataset.attente = n;
+    btn.setAttribute('aria-label', 'Mode connecté : ' + texte);
+  }
+  if (dlg.open && L.moi) detail();
 }
 function detail() {
   const etat = btn.dataset.etat;
@@ -131,16 +227,16 @@ function detail() {
       '<p id="lienMsg" class="muted"></p><div class="row"><button class="btn ghost" data-l="fermer">Fermer</button><button class="btn primary" data-l="inscrire">Créer le royaume</button></div>';
     return;
   }
-  dlg.innerHTML = '<h2>Mode connecté expérimental</h2><dl>' +
-    '<dt>Mode</dt><dd>' + (L.actif ? 'connecté : le serveur fait foi' : 'local : rien n\'est envoyé') + '</dd>' +
-    '<dt>Royaume</dt><dd>' + esc(L.moi.nom) + '</dd>' +
-    '<dt>État</dt><dd id="lienEtat">' + etat + (etat === 'hors ligne' ? ' · nouvel essai ' + (L.prochain > Date.now() ? 'dans ' + Math.ceil((L.prochain - Date.now()) / 1000) + ' s' : 'imminent') : '') + '</dd>' +
-    '<dt>Dernière synchronisation</dt><dd>' + il(L.dernier) + '</dd>' +
-    '<dt>Commandes en attente</dt><dd id="lienAttente">' + L.file.length + '</dd>' +
-    '<dt>Version officielle</dt><dd>' + (L.v || '—') + '</dd>' +
-    '<dt>Conflits résolus</dt><dd>' + L.conflits + '</dd>' +
-    '<dt>Trophées, bouclier</dt><dd>' + (L.extra.trophees || 0) + ', ' + (L.extra.bouclier > Date.now() ? 'actif' : 'aucun') + '</dd></dl>' +
-    (L.erreurs.length ? '<ul id="lienErreurs">' + L.erreurs.map((e) => '<li>' + esc(e.texte) + ' <small>(' + il(e.quand) + ')</small></li>').join('') + '</ul>' : '<p class="muted">Aucune erreur.</p>') +
+  const e = L.officiel, b = bouclier();
+  dlg.innerHTML = '<h2>' + esc(L.moi.nom) + '</h2><p class="muted">' + (L.actif ? 'Mode connecté : le serveur fait foi.' : 'Mode local : rien n\'est envoyé, le royaume connecté attend.') + '</p>' +
+    '<h3>Liaison</h3><dl><dt>État</dt><dd id="lienEtat">' + etat + (etat === 'hors ligne' ? ' · nouvel essai ' + (L.prochain > Date.now() ? 'dans ' + Math.ceil((L.prochain - Date.now()) / 1000) + ' s' : 'imminent') : '') + '</dd>' +
+    '<dt>Dernière synchronisation</dt><dd>' + il(L.dernier) + '</dd><dt>Commandes en attente</dt><dd id="lienAttente">' + L.file.length + '</dd><dt>Conflits résolus</dt><dd>' + L.conflits + '</dd></dl>' +
+    (L.file.length ? '<ul id="lienFile">' + L.file.slice(0, 6).map((l) => '<li>' + esc(nomCmd(l.cmds[0])) + '</li>').join('') + (L.file.length > 6 ? '<li>et ' + (L.file.length - 6) + ' autres</li>' : '') + '</ul>' : '') +
+    (e ? '<h3>Royaume officiel</h3><dl><dt>Trophées</dt><dd id="lienTrophees">' + (L.extra.trophees || 0) + '</dd><dt>Bouclier</dt><dd id="lienBouclier">' + (b > 0 ? 'actif encore ' + duree(b) + ' : personne ne peut vous attaquer' : 'aucun : votre royaume peut être attaqué') + '</dd>' +
+      '<dt>Chevalier</dt><dd>' + (e.age < 2 ? 'disponible à l\'âge II' : 'niveau ' + e.heros.niv + ' · ' + e.heros.xp + ' / ' + 4 * e.heros.niv + ' xp' + (e.heros.parti ? ' · en campagne' : '')) + '</dd>' +
+      '<dt>Expéditions</dt><dd>' + ((e.marches || []).length ? e.marches.length + ' en cours' : 'aucune') + (e.assaut ? ' · un assaut en cours' : '') + '</dd><dt>Objectifs validés</dt><dd>' + (e.quete || 0) + ' sur 12</dd></dl>' : '') +
+    '<h3>Journal</h3>' + (L.journal.length ? '<ul id="lienJournal">' + L.journal.map((x) => '<li>' + esc(x.texte) + ' <small>(' + il(x.quand - L.decalage) + ')</small></li>').join('') + '</ul>' : '') +
+    (L.erreurs.length ? '<ul id="lienErreurs" class="ko">' + L.erreurs.map((x) => '<li>' + esc(x.texte) + ' <small>(' + il(x.quand) + ')</small></li>').join('') + '</ul>' : L.journal.length ? '' : '<p class="muted">Rien à signaler.</p>') +
     '<div class="row"><button class="btn ghost" data-l="fermer">Fermer</button>' + (L.actif ? '<button class="btn ghost" data-l="local">Passer en mode local</button><button class="btn primary" data-l="sync">Synchroniser</button>' : '<button class="btn primary" data-l="connecter">Revenir au mode connecté</button>') + '</div>';
 }
 btn.addEventListener('click', () => { detail(); if (!dlg.open) { if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', ''); } });
@@ -148,7 +244,7 @@ dlg.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-l]'); if (!el) return;
   const a = el.dataset.l;
   if (a === 'fermer') return dlg.close();
-  if (a === 'sync') { L.prochain = 0; await pousser(true); return detail(); }
+  if (a === 'sync') { L.officiel = null; L.prochain = 0; await pousser(true); return detail(); }
   if (a === 'local') { activer(false); return detail(); }
   if (a === 'connecter') { activer(true); return detail(); }
   if (a === 'inscrire') {
@@ -158,9 +254,9 @@ dlg.addEventListener('click', async (e) => {
     const r = await api.appel('inscrire', { code, nom });
     if (r.status === 200 && r.id && r.jeton && etatValide(r.etat)) {
       L.moi = { id: r.id, jeton: r.jeton, nom: r.nom }; ecrire(K_ID, L.moi); // le code de testeur n'est pas gardé
-      L.file = []; for (const k of RES) L.recolte[k] = 0; garder();
+      L.file = []; for (const k of RES) { L.recolte[k] = 0; L.pertes[k] = 0; } L.or = 0; garder();
       try { localStorage.setItem(R.keys.SAVE_KEY + '-serveur', ''); localStorage.setItem(R.keys.BAK_KEY + '-serveur', ''); } catch (err) { /* ignore */ }
-      L.officiel = r.etat; L.v = r.etat.v; activer(true); detail();
+      activer(true); detail();
     } else { el.disabled = false; msg.textContent = r.status === 401 ? 'Code de testeur refusé.' : r.status === 503 ? 'Les inscriptions sont fermées.' : r.status === 0 ? 'Serveur injoignable : réessayez.' : 'Refus : ' + (r.error || 'statut ' + r.status); }
   }
 });
@@ -170,7 +266,7 @@ function activer(oui) { // passe du royaume local au royaume du serveur, ou l'in
   R.lier(L.actif ? lien : null);
   const veut = L.actif ? 'serveur' : 'local';
   if (R.slot() !== veut && R.switchSlot(veut)) R.afterSwitch();
-  if (L.actif) { L.etat = 'synchronisation'; L.prochain = 0; L.officiel = null; pousser(true); } else L.etat = 'local'; // à chaque activation, l'état officiel est relu
+  if (L.actif) { L.etat = 'synchronisation'; L.prochain = 0; L.officiel = null; L.dernierAuto = Date.now(); pousser(true); } else { L.etat = 'local'; R.rivaux([]); } // à chaque activation, l'état officiel est relu
   peindre();
 }
 
@@ -180,7 +276,7 @@ window.addEventListener('online', () => { L.prochain = 0; pousser(); });
 window.addEventListener('offline', () => { if (L.actif) { L.etat = 'hors ligne'; peindre(); } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { L.prochain = Math.min(L.prochain, Date.now()); pousser(); } });
 window.addEventListener('pagehide', garder);
-setInterval(() => { pousser(); if (dlg.open) detail(); }, 4000);
+setInterval(() => { pousser(); peindre(); }, 4000);
 window.__lien = { L, api, pousser, activer, peindre, lien };
 if (L.moi && lire(K_ID + '-actif') !== false) activer(true); else peindre();
 })();

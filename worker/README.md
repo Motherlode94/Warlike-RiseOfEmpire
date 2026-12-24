@@ -162,3 +162,19 @@ Le jeu, ouvert avec `?connecte`, parle au Worker par `/jeu/*`. Ces routes ne dem
 - **Recensement** : le jeu déclare ses effectifs ; le serveur ne peut que les réduire, jamais les augmenter.
 
 Les comptes WarLike Server remplaceront le code de testeur avant toute ouverture ; ce travail demande le dépôt de WarLike Server et n'est pas commencé.
+
+### Commandes ajoutées pour le jeu connecté
+
+| Commande | Règle du serveur |
+| --- | --- |
+| `echange` | offre recalculée par le serveur ; trois par offre et par passage |
+| `expedition` | bataille calculée ici ; l'effet renvoie le numéro de la marche |
+| `quete` | dans l'ordre, une fois ; prime lue dans le moteur ; conditions vérifiées quand l'état officiel le permet |
+| `prime` | or des combats, plafonné : un or par seconde, 300 d'avance au plus |
+| `perte` | ressources mises à sac par un raid, dans la limite des stocks |
+| `ruine` | bâtiment abattu, sans remboursement, avec ses formations et recherches |
+| `refugie` | un villageois, seulement si le royaume n'en a plus et ne peut pas en former |
+
+`/jeu/ouvrir` accepte `entrainement` (niveau 1 à 4) à la place de `cible` : pas de royaume pillé, pas de trophée, pas de bouclier, butin fixé par le niveau, dix minutes entre deux assauts du même niveau. `hero: true` emmène le chevalier s'il est au royaume. `/jeu/etat` renvoie aussi les cinq derniers pillages subis.
+
+`/diag/doter` (jeton de diagnostic) donne des ressources, des troupes ou un âge à un royaume d'essai, pour les essais automatiques ; l'opération est inscrite au grand livre.

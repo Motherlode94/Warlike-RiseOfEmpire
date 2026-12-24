@@ -318,7 +318,7 @@ function tick(dt, quiet) {
   if (!siege && S.res.food < U.villageois.cost.food && !units.some((u) => u.type === 'villageois') && !S.b.some((b) => b.q.some((q) => q.u === 'villageois'))) {
     rescueT += dt;
     if (rescueT >= 20) { // royaume bloqué : un réfugié se présente
-      rescueT = 0; const p = nearFree(PC[0] + 1, PC[1] + 2); spawn('villageois', p[0], p[1]);
+      rescueT = 0; const p = nearFree(PC[0] + 1, PC[1] + 2); spawn('villageois', p[0], p[1]); if (lien) lien.cmd({ k: 'refugie' });
       if (!quiet) toast('Un réfugié rejoint votre royaume');
     }
   } else rescueT = 0;
@@ -352,7 +352,7 @@ function tick(dt, quiet) {
   tickMarches(dt, quiet);
   if (!quiet) { regrow(dt); syncHero(); }
   const q = QUESTS[S.quest];
-  if (q && q.ok()) { S.res.gold += q.gold; S.quest++; toast('Objectif atteint · +' + q.gold + ' or'); sfx('coin'); showQuest(); }
+  if (q && q.ok()) { S.res.gold += q.gold; if (lien) lien.cmd({ k: 'quete', n: S.quest }); S.quest++; toast('Objectif atteint · +' + q.gold + ' or'); sfx('coin'); showQuest(); }
 }
 let regrowT = 0;
 function regrow(dt) { // les arbres coupés repoussent lentement, loin des bâtiments
@@ -817,13 +817,15 @@ function tradeOffers() { // trois offres du marchand, tirées au hasard courant
   return offers;
 }
 function spawnTrader() {
-  const p = nearFree(1, 6 + ((rnd() * 8) | 0)), offers = tradeOffers();
+  const p = nearFree(1, 6 + ((rnd() * 8) | 0)), offers = lien ? lien.offres() : tradeOffers(); // mode connecté : les offres sont celles du serveur
+  if (!offers) { S.trade.t = 20; return; }
   trader = { kind: 'trader', type: 'marchand', x: p[0], y: p[1], sx: p[0], sy: p[1], state: 'in', t: 75, offers, ph: 0, flip: false };
   aimTrader();
 }
 function doTrade(o) {
   if (!o || o.left <= 0 || S.res[o.a] < o.n) return false;
   S.res[o.a] -= o.n; S.res[o.b] += o.m; o.left--;
+  if (lien && o.i !== undefined) lien.cmd({ k: 'echange', i: o.i, passage: o.passage });
   return true;
 }
 function tradeTick(dt) {
@@ -884,16 +886,17 @@ function startRaid() {
 function endRaid() {
   raidOn = false; S.raid.t = 190 + rnd() * 80;
   if (raidLoot > 0) toast('Raid terminé : ' + Math.floor(raidLoot) + ' ressources pillées');
-  else { const g = 15 * S.raid.n; S.res.gold += g; S.raid.rep++; toast('Raid repoussé · +' + g + ' or'); }
+  else { const g = 15 * S.raid.n; S.res.gold += g; if (lien) lien.prime(g); S.raid.rep++; toast('Raid repoussé · +' + g + ' or'); }
   save();
 }
 function destroyB(b) { // un bâtiment du joueur tombe
   if (b.type === 'donjon') { // le donjon ne tombe pas : il est mis à sac, puis les pillards repartent
-    for (const k of RES) { const l = S.res[k] * 0.25; S.res[k] -= l; raidLoot += l; }
+    for (const k of RES) { const l = S.res[k] * 0.25; S.res[k] -= l; raidLoot += l; if (lien) lien.perte(k, l); }
     b.hp = bmax(b) * 0.5; sfx('destroy');
     for (const f of foes) if (f.mode === 'raid') f.mode = 'flee';
     toast('Le donjon a été mis à sac'); return;
   }
+  if (lien && !siege) lien.cmd({ k: 'ruine' }, b); // le royaume officiel perd aussi ce bâtiment
   mark(b, null); S.b.splice(S.b.indexOf(b), 1);
   if (sel === b) select(null);
   toast((B[b.type].wall ? 'Brèche dans les défenses : ' : 'Bâtiment perdu : ') + B[b.type].name.toLowerCase());
@@ -905,7 +908,7 @@ function destroyFoeB(b) {
   if (sel === b) select(null);
   if (siege) { sfx('destroy', b.x, b.y); repath(); if (b.type === 'donjon') siege.donjon = true; if (siege.donjon || !S.foe.b.length) siege.over = true; return; } // le bilan se fait en fin de tour de simulation
   sfx('destroy', b.x, b.y);
-  if (b.type === 'camp') { S.res.gold += 60; toast('Camp ennemi détruit · +60 or'); repath(); return; }
+  if (b.type === 'camp') { S.res.gold += 60; if (lien) lien.prime(60); toast('Camp ennemi détruit · +60 or'); repath(); return; }
   for (const c of S.foe.b.slice()) { mark(c, null); } // la forteresse tombe : toute la base s'effondre
   S.foe.b = []; foes = []; raidOn = false;
   S.foe.kills++; S.foe.lvl++; S.foe.deadUntil = Date.now() + 15 * 60000;
@@ -964,7 +967,7 @@ function fight(dt) { // tirs des bâtiments, morts
   if (foes.length) for (const b of S.b) fire(b, foes);
   for (const b of S.foe.b) fire(b, units, true);
   let dead = false; // on ne recopie les listes que le tour où quelque chose tombe
-  for (const f of foes) { if (f.hp <= 0 && !f.gone) S.res.gold += 5; if (f.hp <= 0 || f.gone) dead = true; }
+  for (const f of foes) { if (f.hp <= 0 && !f.gone) { S.res.gold += 5; if (lien && !siege) lien.prime(5); } if (f.hp <= 0 || f.gone) dead = true; }
   if (dead) foes = foes.filter((f) => f.hp > 0 && !f.gone);
   dead = false; for (const u of units) if (u.hp <= 0) { dead = true; break; }
   if (dead) for (const u of units.slice()) if (u.hp <= 0) kill(u);
@@ -1075,12 +1078,14 @@ function sendMarch(n) {
   if (hero) { S.hero.away = true; syncHero(); }
   S.w.marches.push({ id: S.nid++, node: n.id, units: army, hero, t: 0, total: travelTime(n), phase: 'go', loot: null,
     rival: n.kind === 'rival' ? { kind: 'rival', id: n.id, name: n.name, bot: !!n.bot, lvl: n.lvl, age: n.age, x: n.x, y: n.y, size: 2 } : null });
+  if (lien && n.kind !== 'rival') { const m = S.w.marches[S.w.marches.length - 1]; m.srv = 1; lien.cmd({ k: 'expedition', noeud: n.id, armee: army, heros: hero }, null, { marche: m.id }); } // le serveur calcule la bataille
   toast('Armée en marche vers ' + nodeName(n).toLowerCase()); select(null); save();
 }
 const listUnits = (u, names) => Object.keys(u).filter((k) => u[k] > 0).map((k) => u[k] + ' ' + (names[k] || k)).join(', ') || 'aucune';
 function tickMarches(dt, quiet) {
   for (const m of S.w.marches.slice()) {
     if (m.phase === 'ready' || m.phase === 'judge') continue; // l'armée attend l'ordre d'assaut, ou le résultat officiel
+    if (m.srv) { marchSrv(m, quiet); continue; }
     m.t += dt; if (m.t < m.total) continue;
     const n = W.nodes.find((x) => x.id === m.node);
     if (m.phase === 'go' && m.rival) {
@@ -1110,6 +1115,32 @@ function tickMarches(dt, quiet) {
       toast(m.loot ? 'Armée de retour avec le butin' : 'Armée de retour au royaume');
       refresh();
     }
+  }
+}
+function heroGain(L, res) { S.hero.xp += L; while (S.hero.lvl < 10 && S.hero.xp >= 4 * S.hero.lvl) { S.hero.xp -= 4 * S.hero.lvl; S.hero.lvl++; if (res && res.hero) res.hero.up = S.hero.lvl; } }
+function marchHome(m, note) { // l'armée d'une expédition retrouve le royaume
+  const ring = ringOf(S.b[0]);
+  for (const u of UNITS) for (let i = 0; i < (m.units[u] || 0); i++) { const p = pickOne(ring) || nearFree(PC[0], PC[1] + 2); spawn(u, p[0], p[1]); }
+  if (m.loot) for (const k in m.loot) S.res[k] += m.loot[k];
+  if (m.hero) { S.hero.away = false; if (!sumUnits(m.units) && !note) S.hero.down = Date.now() + 60000; }
+  const i = S.w.marches.indexOf(m); if (i >= 0) S.w.marches.splice(i, 1);
+  toast(note || (m.loot ? 'Armée de retour avec le butin' : 'Armée de retour au royaume'));
+  syncHero(); refresh();
+}
+function marchSrv(m, quiet) { // mode connecté : la bataille est celle du serveur, et c'est son horloge qui règle le trajet
+  const o = m.off, now = lien ? lien.maintenant() : Date.now(), part = (a, b) => Math.max(0, Math.min(1, (now - a) / Math.max(1, b - a)));
+  if (!o) { m.t = Math.min(m.total * 0.05, m.t + 0.02); return; } // ordre pas encore validé : l'armée attend aux portes
+  if (m.phase === 'go') {
+    m.t = m.total * part(o.depart, o.arrivee); if (now < o.arrivee) return;
+    const n = W.nodes.find((x) => x.id === m.node), res = { win: o.victoire, left: { ...o.restants }, lost: o.pertes || {}, killed: o.tues || {}, hero: m.hero ? { lvl: S.hero.lvl, bonus: Math.round(heroBonus() * 100) } : null };
+    if (res.win && n) { S.w.nodes[n.id] = { k: (nodeState(n).k || 0) + 1, until: Date.now() + (n.type === 'forteresse' ? 900 : 300) * 1000 }; S.w.wins++; if (n.type === 'forteresse') S.w.fort++; if (m.hero) heroGain(o.niveau || 1, res); }
+    m.units = res.left; m.loot = res.win ? o.butin : null; m.phase = 'back'; m.t = 0;
+    if (!sumUnits(res.left) && !m.hero) S.w.marches.splice(S.w.marches.indexOf(m), 1);
+    if (quiet || !n) toast(res.win ? 'Victoire en expédition' : 'Défaite en expédition'); else report(n, o.niveau || 1, res, m.loot);
+    refresh();
+  } else {
+    m.t = m.total * part(o.arrivee, o.retour); if (now < o.retour) return;
+    marchHome(m); if (lien) lien.sync();
   }
 }
 function report(n, L, res, loot) {
@@ -1188,6 +1219,7 @@ function applyInbox(list) { // attaques subies pendant l'absence
   sfx('raid'); save();
 }
 async function loadRivals() {
+  if (lien) { W.remote = lien.cibles(); setRivals(); return; } // mode connecté : les rivaux sont les autres royaumes du serveur autoritaire
   if (!net || TEST || slot !== 'online') { if (W && W.remote.length) { W.remote = []; setRivals(); } return; }
   try { const d = await api('targets', { id: net.id, token: net.token }); W.remote = d.targets || []; setRivals(); } catch (e) { netNote = e.message; }
 }
@@ -1233,6 +1265,14 @@ $('#netBox').addEventListener('click', async (e) => {
 });
 async function launchSiege(m) {
   if (siege) return;
+  if (lien) { // mode connecté : le serveur ouvre la session, y compris contre un royaume d'entraînement
+    if (m.busy) return; m.busy = true;
+    const d = await lien.ouvrir(m); delete m.busy;
+    if (siege || !S.w.marches.includes(m)) return;
+    if (d && d.sid) { if (m.hero && !d.hero) { m.hero = false; S.hero.away = false; syncHero(); } return beginSiege(m, d.snap, d.loot, d.seed, d.sid, d); }
+    if (!d || !d.status) return toast('Serveur injoignable : l\'armée attend, réessayez');
+    toast((d.error || 'Assaut refusé') + ' · l\'armée rentre'); m.phase = 'back'; m.t = 0; return refresh();
+  }
   if (m.rival.bot) return beginSiege(m, botSnap(m.rival.lvl), lootable(botSnap(m.rival.lvl)));
   if (!net || slot !== 'online') { toast('Rejoignez le jeu en ligne pour attaquer un joueur · l\'armée rentre'); m.phase = 'back'; m.t = 0; return refresh(); }
   try { // le serveur ouvre la session : il fige la cible, valide l'armée et fournit la graine du hasard
@@ -1306,11 +1346,11 @@ function settle(m, rival, sent, res, official) { // applique un résultat à l'a
   sfx(stars > 0 ? 'win' : 'destroy');
 }
 async function judge(m) { // demande le résultat officiel ; sans lui, ni butin ni effet sur le royaume attaqué
-  if (!net || m.busy || slot !== 'online') return;
+  if (m.busy || (!lien && (!net || slot !== 'online'))) return;
   m.busy = true;
   try {
-    const r = await api('assault/finish', { id: net.id, token: net.token, sid: m.sid, log: m.log });
-    delete m.busy; net.trophies = r.trophies; netBox();
+    const r = lien ? await lien.conclure(m) : await api('assault/finish', { id: net.id, token: net.token, sid: m.sid, log: m.log });
+    delete m.busy; if (!lien) { net.trophies = r.trophies; netBox(); }
     if (S.w.marches.includes(m)) settle(m, m.rival, m.sent || m.units, r, true);
   } catch (e) {
     delete m.busy; m.tries = (m.tries || 0) + 1;
@@ -1812,7 +1852,7 @@ function rivalPanel(n) {
   if (m && m.phase === 'ready') return h + '<p>Votre armée est en position : ' + listUnits(m.units, UN) + (m.hero ? ', menée par le chevalier' : '') + '. L\'assaut dure 3 minutes au plus ; abattre le donjon donne la victoire.</p><div class="acts"><button class="btn primary" data-act="assault">Lancer l\'assaut</button><button class="btn ghost" data-act="recall">Rappeler l\'armée</button></div>';
   if (m && m.phase === 'judge') return h + '<p>L\'assaut est terminé. Le service en ligne rejoue vos ordres pour établir le résultat ; l\'armée rentrera ensuite.</p>';
   if (m) return h + '<p>Votre armée est ' + (m.phase === 'go' ? 'en route.' : 'sur le chemin du retour.') + '</p>';
-  h += '<p>' + (n.bot ? 'Tenu par l\'ordinateur : il sert à s\'exercer et ne dépend pas du jeu en ligne.' : 'Royaume d\'un autre joueur · âge ' + n.age + ' · puissance ' + n.power + '. Il sera attaqué en son absence, défendu par ses tours, ses murs et sa garnison.') + ' Trajet : ' + travelTime(n) + ' s.</p>';
+  h += '<p>' + (n.bot ? 'Tenu par l\'ordinateur : il sert à s\'exercer' + (lien ? '. Le serveur valide l\'assaut et son butin.' : ' et ne dépend pas du jeu en ligne.') : 'Royaume d\'un autre joueur · âge ' + n.age + (lien ? ' · ' + n.power + ' trophées' : ' · puissance ' + n.power) + '. Il sera attaqué en son absence, défendu par ses tours, ses murs et sa garnison.') + ' Trajet : ' + travelTime(n) + ' s.</p>';
   return h + pickerHTML();
 }
 const jobText = (b) => b.up ? 'Passage à l\'' + AGES[b.lvl] + ' : ' + Math.ceil(b.left) + ' s' : 'Construction' + (buildersAt(b) ? ' en cours…' : units.some((u) => u.ord.k === 'build' && u.ord.b === b) ? ' : un villageois est en route…' : ' arrêtée : envoyez-y un villageois.');
@@ -2083,11 +2123,43 @@ async function start() {
       st.b = e.b.filter((b) => B[b.type]).map((b, i) => { const reste = Math.max(0, (b.fin - maintenant) / 1000), d = B[b.type]; return { id: i + 1, type: b.type, x: b.x, y: b.y, lvl: 1, hp: reste > 0 ? Math.round(d.hp * 0.25) : d.hp, left: reste > 0 ? Math.min(d.time, reste * 3) : 0, total: d.time || 0, q: [] }; });
       st.b.sort((a, b) => (b.type === 'donjon') - (a.type === 'donjon')); st.b.forEach((b, i) => { b.id = i + 1; }); st.nid = st.b.length + 1; st.b[0].lvl = e.age;
       st.hero.lvl = (e.heros && e.heros.niv) || 1; st.hero.xp = (e.heros && e.heros.xp) || 0;
+      st.quest = Math.max(S.quest, e.quete || 0); st.w.wins = e.victoires || 0; st.w.fort = e.forts || 0;
+      for (const k in e.vaincus || {}) st.w.nodes[k] = { k: e.vaincus[k], until: (e.repos && e.repos[k]) || 0 };
       const liste = []; for (const u of ['villageois', 'lancier', 'archer', 'catapulte']) for (let i = 0; i < (e.unites[u] || 0); i++) liste.push(u);
       st.units = [];
       const veille = lien; lien = null; // la reconstruction ne doit émettre aucune commande
       init(st); spread(PC[0] + 1, PC[1] + 3, liste.length).forEach((c, i) => spawn(liste[i], c[0], c[1]));
       lien = veille; syncCarts(); see(); afterSwitch(); save();
+    },
+    detruire: (b) => destroyB(b),
+    rivaux(l) { if (W) { W.remote = l; setRivals(); if (scene === 'world') refresh(); } },
+    marches: () => S.w.marches,
+    marche(id, off) { // réponse du serveur à un ordre d'expédition : résultat officiel, ou refus (l'armée rentre aussitôt)
+      const m = S.w.marches.find((x) => x.id === id && x.srv); if (!m) return;
+      if (off) { m.off = off; m.total = Math.max(1, Math.round((off.arrivee - off.depart) / 1000)); save(); } else marchHome(m, 'Expédition refusée par le serveur : l\'armée rentre');
+    },
+    heros(h) { if (h && !S.w.marches.some((m) => m.hero)) { S.hero.lvl = h.niv || 1; S.hero.xp = h.xp || 0; } },
+    reconcilier(e, maintenant, o) { // aligne bâtiments, recherches, âge et effectifs sur l'état officiel, sans déplacer ce qui est déjà juste
+      if (siege) return { manque: false, n: 0 };
+      let n = 0, manque = false;
+      const cle = (b) => b.type + ':' + b.x + ':' + b.y, off = new Map(e.b.filter((b) => B[b.type]).map((b) => [cle(b), b])), ici = new Map(S.b.map((b) => [cle(b), b]));
+      for (const b of S.b.slice()) if (!off.has(cle(b)) && b.type !== 'donjon') { mark(b, null); S.b.splice(S.b.indexOf(b), 1); if (sel === b) sel = null; n++; }
+      for (const [k, ob] of off) if (!ici.has(k)) { const d = B[ob.type], reste = Math.max(0, (ob.fin - maintenant) / 1000), b = { id: S.nid++, type: ob.type, x: ob.x, y: ob.y, lvl: 1, hp: reste > 0 ? Math.round(d.hp * 0.25) : d.hp, left: reste > 0 ? Math.min(d.time, reste * 3) : 0, total: d.time || 0, q: [] }; S.b.push(b); mark(b, b); n++; }
+      for (const k of e.tech || []) if (TECH[k] && !S.tech[k]) { S.tech[k] = 1; n++; }
+      if ((e.quete || 0) > S.quest) { S.quest = e.quete; showQuest(); }
+      for (const k in e.vaincus || {}) { const l = S.w.nodes[k] || {}; if ((l.k || 0) < e.vaincus[k]) { S.w.nodes[k] = { k: e.vaincus[k], until: Math.max(l.until || 0, (e.repos && e.repos[k]) || 0) }; n++; } }
+      if (e.age > age()) { S.b[0].lvl = e.age; if (S.b[0].up) { S.b[0].up = false; S.b[0].left = 0; } n++; }
+      const types = o && o.armee ? ['villageois', 'lancier', 'archer', 'catapulte'] : ['villageois'];
+      for (const t of types) {
+        const attendu = (e.unites[t] || 0) + (e.file || []).filter((q) => q.u === t).length;
+        const vivants = units.filter((u) => u.type === t), files = []; for (const b of S.b) b.q.forEach((q) => { if (q.u === t) files.push([b, q]); });
+        let ecart = vivants.length + files.length - attendu;
+        for (; ecart > 0 && files.length; ecart--, n++) { const [b, q] = files.pop(); b.q.splice(b.q.indexOf(q), 1); } // d'abord les formations que le serveur n'a pas retenues
+        if (ecart > 0) { const c = { x: PC[0], y: PC[1] }; vivants.sort((a, b) => (a.ord.k === 'idle' ? 0 : 1) - (b.ord.k === 'idle' ? 0 : 1) || dist(b, c) - dist(a, c)); for (; ecart > 0 && vivants.length; ecart--, n++) kill(vivants.shift(), true); }
+        if (ecart < 0) { if (o && o.confiance) { const ring = ringOf(S.b[0]); for (; ecart < 0; ecart++, n++) { const p = pickOne(ring) || nearFree(PC[0], PC[1] + 2); spawn(t, p[0], p[1]); } } else manque = true; }
+      }
+      if (n) { syncCarts(); repath(); see(); hudHtml = ''; hud(); refresh(); save(); }
+      return { manque, n };
     },
     signature() { return S.b.map((b) => b.type + ':' + b.x + ':' + b.y).sort().join('|'); },
     officiel(res) { for (const k of RES) if (Number.isFinite(res[k])) S.res[k] = res[k]; hudHtml = ''; hud(); },
@@ -2107,10 +2179,12 @@ async function start() {
       for (const k of o.tech || []) if (TECH[k]) st.tech[k] = 1;
       S = st; genWorld();
       const n = W.nodes.find((x) => x.id === o.noeud); let res = null;
-      if (n) { rng0 = rng(o.tirage); const b = battle(o.armee, n, !!o.heros); rng0 = null; res = { type: n.type, niveau: nodeLvl(n), trajet: travelTime(n), victoire: b.win, restants: b.left, pertes: b.lost, butin: b.win ? lootOf(n) : null }; }
+      if (n) { rng0 = rng(o.tirage); const b = battle(o.armee, n, !!o.heros); rng0 = null; res = { type: n.type, niveau: nodeLvl(n), trajet: travelTime(n), victoire: b.win, restants: b.left, pertes: b.lost, tues: b.killed, butin: b.win ? lootOf(n) : null }; }
       S = keep; if (keep) genWorld();
       return res;
     },
+    primesQuetes: () => QUESTS.map((q) => q.gold), // or de chaque objectif, dans l'ordre
+    entrainement(lvl) { const snap = botSnap(lvl); return { snap, loot: lootable(snap) }; }, // royaume d'entraînement d'un niveau donné, et son butin
     ecoRates(list) { // cadences maximales de l'économie pour un jeu de recherches donné : sert au serveur à borner les récoltes
       const keep = S.tech; S.tech = {}; for (const k of list || []) if (TECH[k]) S.tech[k] = 1;
       const r = { carry: carryCap(), food: 1 / gatherTime('food'), wood: 1 / gatherTime('wood'), stone: 1 / gatherTime('stone'), gold: 1 / gatherTime('gold'), farm: farmRate() };

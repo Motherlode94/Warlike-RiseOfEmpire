@@ -4,39 +4,16 @@ Demande Python, Playwright et Chrome. Depuis la racine du dépôt :
 Le script lance lui-même le serveur du jeu (tools/serve.mjs) et le Worker (wrangler dev), puis les arrête.
 Profils émulés : PC, téléphone Android, tablette. Ce ne sont pas des essais sur appareils réels.
 """
-import asyncio, json, os, signal, subprocess, sys, time, urllib.request
+import asyncio, os, sys
 from playwright.async_api import async_playwright
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from banc import *
 
-RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CODE, JEU, API = 'code-testeur-e2e-0123456789', 'http://localhost:8765', 'http://127.0.0.1:8799'
-URL = JEU + '/?connecte&serveur=' + API
-ok_n, ko = 0, []
-def verifie(nom, cond, vu=None):
-    global ok_n
-    if cond: ok_n += 1; print('  ✓ ' + nom)
-    else: ko.append(nom); print('  ✗ ' + nom + ' — obtenu : ' + json.dumps(vu, ensure_ascii=False, default=str)[:300])
-
-def attendre(url, n=120):
-    for _ in range(n):
-        try: urllib.request.urlopen(url, timeout=1); return
-        except Exception: time.sleep(0.5)
-    raise SystemExit('ne répond pas : ' + url)
-
-async def pret(pg):
-    await pg.goto(URL); await pg.wait_for_function('window.__roe && window.__lien'); await pg.wait_for_timeout(300)
-async def inscrire(pg, nom):
-    await pg.click('#lienBtn'); await pg.fill('#lienCode', CODE); await pg.fill('#lienNom', nom); await pg.click('[data-l=inscrire]')
-    await pg.wait_for_function("window.__lien.L.actif && window.__lien.L.etat === 'connecté' && !window.__lien.L.envoi", timeout=15000)
-    await pg.click('[data-l=fermer]')
-async def calme(pg, t=15000):  # plus rien en attente et aucun envoi en cours
-    await pg.evaluate('window.__lien.pousser(true)')
-    await pg.wait_for_function('!window.__lien.L.envoi && window.__lien.L.file.length === 0', timeout=t)
-BOIS = "(() => { const R = __roe; const v = R.units().filter((u) => u.type === 'villageois'); const t = R.props().filter((p) => p.type === 'sapin' || p.type === 'chene').sort((a, b) => Math.hypot(a.x - 10, a.y - 10) - Math.hypot(b.x - 10, b.y - 10))[0]; for (const u of v) R.orderGather(u, t); })()"
-L = lambda pg, e: pg.evaluate('(() => { const L = window.__lien.L, R = window.__roe; return ' + e + '; })()')
+bilan = Bilan(); verifie = bilan.verifie
 
 async def main():
     async with async_playwright() as p:
-        nav = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
+        nav = await p.chromium.launch(executable_path=CHROME, args=['--no-sandbox'])
         erreurs = []
         async def page(profil=None):
             ctx = await nav.new_context(**(p.devices[profil] if profil else {})); pg = await ctx.new_page()
@@ -104,7 +81,7 @@ async def main():
             b0 = await L(pc, 'L.officiel.b.length')
             await pc.evaluate("(() => { const R = __roe; R.S().res.wood = Math.max(R.S().res.wood, 8); R.place('palissade', false); })()")
             await p2.evaluate("(() => { const R = __roe; R.S().res.wood = Math.max(R.S().res.wood, 8); R.place('palissade', false); })()")
-            await calme(pc, 30000); await calme(p2, 30000); await pc.evaluate('window.__lien.L.officiel = null'); await calme(pc); await p2.evaluate('window.__lien.L.officiel = null'); await calme(p2)
+            await calme(pc, 30000); await calme(p2, 30000); await relire(pc); await relire(p2)
             # la version peut différer d'une unité : le PC continue de déclarer sa récolte entre les deux lectures ; on compare donc la liste des bâtiments
             a, b = await L(pc, '({ v: JSON.stringify(L.officiel.b.map((x) => [x.type, x.x, x.y])), bat: L.officiel.b.length })'), await L(p2, '({ v: JSON.stringify(L.officiel.b.map((x) => [x.type, x.x, x.y])), bat: L.officiel.b.length, conflits: L.conflits, pastille: document.getElementById("lienBtn").getBoundingClientRect().width > 40 })')
             verifie(nom + ' : les deux appareils arrivent au même état officiel, chaque commande comptée une fois', a['bat'] == b['bat'] and a['v'] == b['v'] and a['bat'] in (b0 + 1, b0 + 2) and b['pastille'], [b0, a, b])
@@ -121,16 +98,8 @@ async def main():
         verifie('aucune erreur JavaScript pendant tout le parcours', not erreurs, erreurs[:3])
         await nav.close()
 
-procs = []
-try:
-    env = dict(os.environ, WRANGLER_SEND_METRICS='false', CI='1')
-    procs.append(subprocess.Popen(['node', 'tools/serve.mjs', '8765'], cwd=RACINE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True))
-    procs.append(subprocess.Popen(['npx', 'wrangler', 'dev', '--port', '8799', '--var', 'DIAG_TOKEN:jeton-e2e-local-0123456789abcd', '--var', 'CODE_TESTEUR:' + CODE, '--log-level', 'error'], cwd=os.path.join(RACINE, 'worker'), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True))
-    attendre(JEU + '/'); attendre(API + '/')
-    asyncio.run(main())
-finally:
-    for pr in procs:
-        try: os.killpg(pr.pid, signal.SIGTERM)
-        except Exception: pass
-print('\nmode connecté : %d contrôles réussis, %d échoués' % (ok_n, len(ko)))
-sys.exit(1 if ko else 0)
+procs = demarrer()
+try: asyncio.run(main())
+finally: arreter(procs)
+print('\nmode connecté, liaison : %d contrôles réussis, %d échoués' % (bilan.ok, len(bilan.ko)))
+sys.exit(1 if bilan.ko else 0)

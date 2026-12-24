@@ -5,6 +5,7 @@ export const RES = ['food', 'wood', 'stone', 'gold'];
 const FENETRE = 150;   // une récolte couvre au plus 150 s : rien ne se récolte navigateur fermé, comme dans le jeu
 const BATISSEURS = 3;
 const PASSAGE = 600e3; // le marchand change d'offres toutes les dix minutes
+const OR_MAX = 300;      // primes de combat : un or par seconde de jeu, trois cents d'avance au plus
 const REPOS = { camp: 300e3, forteresse: 900e3 }; // délai avant qu'un lieu vaincu se repeuple, plus fort
 export const UNITES_ARMEE = ['lancier', 'archer', 'catapulte'];  // un chantier va au mieux trois fois plus vite que sa durée de base
 
@@ -40,7 +41,7 @@ export function avancer(R, s, now) { // ce que l'horloge du serveur a fait mûri
       if (m.victoire) { s.heros.xp = (s.heros.xp || 0) + (m.niveau || 1); while (s.heros.niv < 10 && s.heros.xp >= 4 * s.heros.niv) { s.heros.xp -= 4 * s.heros.niv; s.heros.niv++; } }
     }
     const d = {}; if (m.butin) for (const k of RES) if (m.butin[k]) { s.res[k] += m.butin[k]; d[k] = m.butin[k]; }
-    if (m.victoire) { s.vaincus[m.noeud] = (s.vaincus[m.noeud] || 0) + 1; s.repos[m.noeud] = m.arrivee + (REPOS[m.type] || REPOS.camp); }
+    if (m.victoire) { s.vaincus[m.noeud] = (s.vaincus[m.noeud] || 0) + 1; s.repos[m.noeud] = m.arrivee + (REPOS[m.type] || REPOS.camp); s.victoires = (s.victoires || 0) + 1; if (m.type === 'forteresse') s.forts = (s.forts || 0) + 1; }
     faits.push({ op: m.victoire ? 'expedition-victoire' : 'expedition-defaite', delta: d, noeud: m.noeud, pertes: m.pertes, heros: m.heros ? { niv: s.heros.niv, xp: s.heros.xp } : null });
   }
   s.marches = s.marches.filter((x) => x.retour > now);
@@ -92,6 +93,12 @@ export function appliquer(R, s, c, now) { // une commande : modifie s et renvoie
     for (const k in R.B[b.type].cost) { const q = Math.floor(R.B[b.type].cost[k] * part); if (q) { s.res[k] += q; delta[k] = q; } }
     s.b = s.b.filter((x) => x !== b);
     return { op: 'demolir', delta, id: b.id };
+  }
+  if (c.k === 'ruine') { // bâtiment abattu par un raid : perdu sans remboursement, avec ce qu'il formait ou cherchait
+    const b = s.b.find((x) => x.id === c.id);
+    if (!b || b.type === 'donjon') return refus('bâtiment introuvable');
+    s.b = s.b.filter((x) => x !== b); s.file = s.file.filter((q) => q.b !== b.id); s.recherche = s.recherche.filter((q) => q.b !== b.id);
+    return { op: 'ruine', delta: {}, id: b.id };
   }
   if (c.k === 'former') {
     const u = R.U[c.u], b = s.b.find((x) => x.id === c.b);
@@ -148,9 +155,35 @@ export function appliquer(R, s, c, now) { // une commande : modifie s et renvoie
     if (!r) return refus('lieu inconnu');
     for (const u of UNITES_ARMEE) s.unites[u] -= armee[u];
     if (heros) s.heros.parti = true;
-    const m = { id: s.mid++, noeud: c.noeud, type: r.type, niveau: r.niveau, armee, heros, depart: now, arrivee: now + r.trajet * 1000, retour: now + 2 * r.trajet * 1000, victoire: r.victoire, restants: r.restants, pertes: r.pertes, butin: r.butin };
+    const m = { id: s.mid++, noeud: c.noeud, type: r.type, niveau: r.niveau, armee, heros, depart: now, arrivee: now + r.trajet * 1000, retour: now + 2 * r.trajet * 1000, victoire: r.victoire, restants: r.restants, pertes: r.pertes, tues: r.tues, butin: r.butin };
     s.marches.push(m);
     return { op: 'expedition', delta: {}, marche: m.id, retour: m.retour };
+  }
+  if (c.k === 'refugie') { // royaume sans aucun villageois ni de quoi en former : un réfugié se présente, comme dans le jeu
+    if (s.unites.villageois > 0 || s.file.some((q) => q.u === 'villageois') || s.res.food >= R.U.villageois.cost.food) return refus('le royaume n\'est pas bloqué');
+    s.unites.villageois = 1;
+    return { op: 'refugie', delta: {} };
+  }
+  if (c.k === 'prime') { // or des combats (ennemis abattus, raid repoussé, camp détruit) : le serveur ne voit pas ces combats, il borne ce qu'ils peuvent rapporter
+    const dit = Number(c.or); if (!Number.isFinite(dit) || dit < 0) return refus('prime illisible');
+    s.droitOr = Math.min(OR_MAX, (s.droitOr === undefined ? 60 : s.droitOr) + Math.max(0, (now - (s.tOr || s.cree || now)) / 1000)); s.tOr = now;
+    const n = Math.min(Math.floor(dit), Math.floor(s.droitOr)); s.droitOr -= n;
+    if (n > 0) s.res.gold += n;
+    return { op: 'prime', delta: n > 0 ? { gold: n } : {}, declare: Math.floor(dit) };
+  }
+  if (c.k === 'perte') { // mise à sac du donjon ou convoi pillé par un raid : le royaume officiel perd aussi ces ressources
+    const d = {};
+    for (const k of RES) { const dit = Number(c.res && c.res[k]) || 0; if (!Number.isFinite(dit) || dit < 0) return refus('perte illisible'); const n = Math.min(Math.floor(dit), Math.floor(s.res[k])); if (n > 0) { s.res[k] -= n; d[k] = -n; } }
+    return { op: 'perte', delta: d };
+  }
+  if (c.k === 'quete') { // objectifs : dans l'ordre, une seule fois chacun, prime lue dans le moteur ; ce que l'état officiel permet de vérifier l'est
+    const primes = R.primesQuetes(), n = s.quete || 0;
+    if (c.n !== n || n >= primes.length) return refus('objectif déjà validé ou hors d\'ordre');
+    const a = (t) => s.b.some((b) => b.type === t), armee = (u) => s.unites[u] + s.file.filter((q) => q.u === u).length + s.marches.reduce((q, m) => q + (m.armee[u] || 0), 0) + (s.assaut ? s.assaut.armee[u] || 0 : 0);
+    const preuve = { 1: () => a('maison'), 3: () => a('ferme'), 4: () => a('scierie'), 5: () => a('caserne') && armee('lancier') >= 3, 6: () => s.age >= 2, 9: () => (s.victoires || 0) >= 1 || s.marches.some((m) => m.victoire && m.arrivee <= now), 11: () => (s.forts || 0) >= 1 || s.marches.some((m) => m.victoire && m.type === 'forteresse' && m.arrivee <= now) }[n];
+    if (preuve && !preuve()) return refus('objectif non atteint dans le royaume officiel');
+    s.quete = n + 1; s.res.gold += primes[n];
+    return { op: 'quete', delta: { gold: primes[n] }, objectif: n };
   }
   return refus('commande inconnue');
 }

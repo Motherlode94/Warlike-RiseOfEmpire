@@ -127,9 +127,30 @@ La version publique reste la 0.9.1. Le mode connecté ne se charge qu'avec `inde
 - Sans réseau, les commandes attendent dans le navigateur, y compris après fermeture, puis partent une seule fois chacune.
 - Si un autre appareil a joué, le royaume affiché est rebâti depuis l'état officiel.
 
-Branché : construction, démolition, recrutement, recherches, passage d'âge, récolte, effectifs. Pas encore branché : marchand, expéditions, chevalier, assauts, trophées et boucliers (le serveur les gère déjà, l'écran du jeu ne les utilise pas encore en mode connecté). Limites connues : l'or des quêtes, des ennemis tués et des raids n'existe que sur l'écran et revient aux stocks officiels à la synchronisation suivante ; après une reconstruction depuis l'état officiel, les unités repartent du donjon et la progression des chantiers est approchée.
+Ce que le serveur décide en mode connecté :
 
-Essai de bout en bout : `python3 tests/connecte_e2e.py` (25 contrôles, navigateur réel, profils PC, téléphone Android et tablette émulés).
+| Domaine | Règle |
+| --- | --- |
+| Construction, démolition, recrutement, recherches, âges | coûts, durées et conditions vérifiés ; un refus ramène l'écran à l'état officiel |
+| Récolte | créditée dans la limite de ce que villageois et fermes officiels ont pu rapporter |
+| Marchand | offres tirées par le serveur, les mêmes sur tous les appareils, trois échanges par offre et par passage |
+| Expéditions | bataille calculée par le serveur avec son propre tirage ; trajet réglé sur son horloge ; butin et survivants crédités au retour |
+| Chevalier | niveau et expérience officiels ; il part en expédition et à l'assaut seulement s'il est au royaume |
+| Assauts | contre un autre testeur ou un royaume d'entraînement : session ouverte par le serveur, ordres rejoués par lui, butin débité au défenseur et crédité à l'attaquant |
+| Trophées et boucliers | 10 trophées par étoile ; le royaume pillé est protégé une heure ; le défenseur voit le pillage dans son journal |
+| Objectifs | validés dans l'ordre, une fois chacun ; sept sur douze sont vérifiés sur l'état officiel |
+| Or des combats (ennemis abattus, raid repoussé, camp détruit) | déclaré par le jeu, plafonné par le serveur : un or par seconde, 300 d'avance au plus |
+| Raids subis | ressources mises à sac et bâtiments abattus sont retirés aussi du royaume officiel ; les unités tombées aussi |
+
+Réalignement : quand plus aucune commande n'attend, l'écran est comparé à l'état officiel. Les bâtiments manquants sont ajoutés, ceux en trop retirés, les unités en trop retirées, sans déplacer le reste. Le royaume n'est rebâti en entier qu'à la première ouverture sur un appareil.
+
+Limites connues : le serveur ne simule pas les combats du royaume (raids, ennemis), il borne ce qu'ils rapportent ; cinq objectifs sur douze ne sont pas vérifiables par lui ; un royaume d'entraînement peut être attaqué toutes les dix minutes ; les comptes WarLike Server ne sont pas encore branchés (identité par code de testeur).
+
+Essais de bout en bout dans un navigateur réel, profils PC, téléphone Android et tablette émulés : `python3 tests/connecte_e2e.py` (liaison, 25 contrôles) et `python3 tests/connecte_jeu_e2e.py` (jeu, 24 contrôles).
+
+## Non-régression automatique
+
+`node tools/regression.mjs` enchaîne toutes les suites (moteur, rejeu, service 0.9.1, Worker, migration, audit, scénarios du jeu, duel, mode connecté) et affiche un bilan. `--rapide` saute les parcours en navigateur. La même commande tourne sur GitHub à chaque envoi sur `main` (`.github/workflows/regression.yml`), contre un Worker local et sans aucun secret.
 
 Feuille de route : [ROADMAP.md](ROADMAP.md).
 

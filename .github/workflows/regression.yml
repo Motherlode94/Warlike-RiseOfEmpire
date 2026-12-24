@@ -1,0 +1,25 @@
+# Non-régression automatique à chaque envoi sur main : toutes les suites, navigateur compris, contre un Worker local.
+# Aucun secret n'est utilisé : le Worker tourne sur la machine de test avec des jetons d'essai.
+name: Non-régression
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+        working-directory: worker
+      - run: pip install playwright
+      - run: node tools/regression.mjs
