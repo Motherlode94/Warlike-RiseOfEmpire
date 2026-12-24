@@ -19,4 +19,9 @@ for (const e of R.EVENTS) { // toute définition, présente ou future, doit êtr
   ok(e.objectifs.length >= 1 && e.objectifs.every((o) => o.t && R.EV_STATS.includes(o.stat) && o.n > 0 && Object.keys(o.gain).every((k) => R.RES.includes(k) && o.gain[k] > 0)), e.id + ' : objectifs et récompenses');
 }
 for (let m = 1; m <= 12; m++) for (let j = 1; j <= 28; j++) { const t = Date.UTC(2027, m - 1, j), v = m * 100 + j; ok(R.EVENTS.filter((e) => { const a = e.du[0] * 100 + e.du[1], b = e.au[0] * 100 + e.au[1]; return a <= b ? v >= a && v <= b : v >= a || v <= b; }).length <= 1, 'un seul événement à la fois le ' + j + '/' + m); void t; }
+// calendrier préparé : fiches complètes, tout événement livré y figure, aucune fiche « prévue » ne s'active seule
+for (const f of R.CALENDRIER) ok(/^[a-z]+$/.test(f.id) && f.nom && f.theme && ['livré', 'prévu'].includes(f.etat) && (f.du === null) === (f.au === null), 'fiche du calendrier : ' + f.id);
+for (const e of R.EVENTS) { const f = R.CALENDRIER.find((x) => x.id === e.id); ok(f && f.etat === 'livré' && String(f.du) === String(e.du) && String(f.au) === String(e.au), e.id + ' : fiche du calendrier accordée à l\'événement'); }
+for (const f of R.CALENDRIER.filter((x) => x.etat === 'prévu')) ok(!R.EVENTS.some((e) => e.id === f.id), f.id + ' : prévu, donc inactif');
+ok(['noel', 'nouvelan', 'printemps', 'ete', 'halloween', 'anniversaire'].every((id) => R.CALENDRIER.some((f) => f.id === id)), 'les six rendez-vous du calendrier commun sont préparés');
 console.log('événements : ' + n + ' contrôles réussis');

@@ -494,6 +494,19 @@ const EVENTS = [
       { t: 'Rentrez 150 de nourriture pour le festin', stat: 'food', n: 150, gain: { wood: 80, gold: 40 } },
       { t: 'Formez 3 unités pour la garde de Noël', stat: 'trained', n: 3, gain: { stone: 60, gold: 60 } }] },
 ];
+// Calendrier préparé (ROE.EVENT.02) : rendez-vous annuels à venir. Ce sont des fiches, pas des événements : rien ne s'active tant qu'une fiche
+// n'a pas rejoint EVENTS avec son décor et ses objectifs. Dates en temps universel ; null = à fixer par le propriétaire ; « mobile » = calculée chaque année.
+// Règles communes : récompenses gagnées en jouant, sans paiement, sans obligation de connexion quotidienne, rouvertes chaque année.
+const CALENDRIER = [
+  { id: 'noel', nom: 'Noël au royaume', theme: 'Royaume enneigé', du: [12, 20], au: [1, 6], etat: 'livré' },
+  { id: 'nouvelan', nom: 'Festival royal', theme: 'Nouvel An : lanternes, banquet et feux de joie', du: [12, 31], au: [1, 2], etat: 'prévu', note: 'tombe pendant Noël : à traiter comme un temps fort de Noël, ou à déplacer' },
+  { id: 'printemps', nom: 'Festival des récoltes', theme: 'Printemps : vergers en fleurs, pétales', du: [3, 20], au: [4, 20], etat: 'prévu', decor: { meteo: 'petales' } },
+  { id: 'paques', nom: 'Pâques au royaume', theme: 'Œufs cachés dans le royaume', du: null, au: null, mobile: 'paques', etat: 'prévu', note: 'date mobile ; ne doit pas chevaucher le printemps' },
+  { id: 'ete', nom: 'Tournoi royal', theme: 'Été : lices, bannières et joutes', du: [7, 10], au: [8, 10], etat: 'prévu' },
+  { id: 'halloween', nom: 'Royaume maudit', theme: 'Halloween : brume, citrouilles, feuilles mortes', du: [10, 24], au: [11, 2], etat: 'prévu', decor: { meteo: 'feuilles' } },
+  { id: 'anniversaire', nom: 'Anniversaire WarLike', theme: 'Récompenses exclusives, cosmétiques', du: null, au: null, etat: 'prévu', note: 'date à fixer par le propriétaire' },
+  { id: 'civilisations', nom: 'Fêtes des civilisations', theme: 'Un rendez-vous par civilisation', du: null, au: null, etat: 'prévu', note: 'après les civilisations (ROE.07)' },
+];
 const EV_STATS = ['food', 'wood', 'stone', 'gold', 'trained']; // compteurs sur lesquels un objectif peut porter
 function evenementLe(ms) { // événement en cours à cette date, ou null
   const d = new Date(ms), v = (d.getUTCMonth() + 1) * 100 + d.getUTCDate();
@@ -2184,7 +2197,7 @@ async function start() {
     spawn, spread, addFoe, placeBuilding, orderGather, orderFarm, orderMove, orderAttack, orderBuild, see, age, popUsed, popCap, armyCount, snapshot,
     issue, applyCmd, replaySiege, settle, judge, AGE_COST, AGE_TIME, BUILD_ORDER,
     // mode connecté : branchement du lien, application des stocks officiels, recensement des troupes, passage au royaume « serveur »
-    EVENTS, EV_STATS, evenementLe, evenementAn, HORS_LIGNE, gainAbsence, dureeTexte, gainTexte, absenceNote: () => absenceNote,
+    EVENTS, CALENDRIER, EV_STATS, evenementLe, evenementAn, HORS_LIGNE, gainAbsence, dureeTexte, gainTexte, absenceNote: () => absenceNote,
     evenement: { actif: EV, etat: () => evEtat(), avance: evAvance, prendre: evPrendre,
       officiel(e) { // mode connecté : compteurs, base et récompenses déjà prises, tels que le serveur les tient
         if (!EV || !e) return; const o = e.ev && e.ev.id === EV.id ? e.ev : null;

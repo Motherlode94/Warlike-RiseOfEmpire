@@ -31,7 +31,7 @@ async function jeu(req, env, url) {
   if (auth) h.set('authorization', auth);
   let corps = await req.text();
   if (url.pathname === '/jeu/acces') return rep({ code: !!(env.CODE_TESTEUR && env.CODE_TESTEUR.length >= 12), comptes: !!comptesUrl(env) }, 200); // ce qui est ouvert : rien de secret
-  if (url.pathname === '/jeu/compte') { // connexion par compte WarLike : le bearer est vérifié auprès de WarLike Server, puis oublié
+  if (url.pathname === '/jeu/compte' || url.pathname === '/jeu/associer') { // connexion par compte WarLike, ou association d'un royaume déjà ouvert : le bearer est vérifié auprès de WarLike Server, puis oublié
     const base = comptesUrl(env); if (!base) return rep({ error: 'connexion par compte WarLike fermée' }, 503);
     let b = {}; try { b = JSON.parse(corps); } catch (e) { return rep({ error: 'requête illisible' }, 400); }
     if (typeof b.bearer !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(b.bearer)) return rep({ error: 'session WarLike illisible' }, 400);
@@ -39,7 +39,7 @@ async function jeu(req, env, url) {
     try { const r = await fetch(base + '/api/riseofempire/me', { headers: { authorization: 'Bearer ' + b.bearer }, redirect: 'manual' }); /* une redirection n'est jamais suivie : le bearer ne quitte pas le serveur de comptes */ if (r.status === 200) moi = await r.json(); else if (r.status === 401 || r.status === 403) return rep({ error: 'compte WarLike refusé : session expirée, ou accès au jeu non accordé' }, 401); }
     catch (e) { moi = null; }
     if (!moi || moi.app !== 'riseofempire' || moi.role !== 'player' || typeof moi.userId !== 'string' || !moi.userId || moi.userId.length > 80) return rep({ error: 'serveur de comptes WarLike indisponible' }, 503);
-    corps = JSON.stringify({ nom: typeof moi.displayName === 'string' ? moi.displayName : '' }); h.delete('authorization'); h.set('x-roe-compte', moi.userId); // le bearer ne va pas plus loin
+    corps = JSON.stringify({ nom: typeof moi.displayName === 'string' ? moi.displayName : '' }); if (url.pathname === '/jeu/compte') h.delete('authorization'); /* l'association garde le jeton du jeu : elle n'est permise que depuis une session ouverte sur ce royaume */ h.set('x-roe-compte', moi.userId); // le bearer ne va pas plus loin
   }
   if (url.pathname === '/jeu/inscrire') { // le code de testeur est vérifié ici, puis retiré de la requête
     if (!env.CODE_TESTEUR || env.CODE_TESTEUR.length < 12) return rep({ error: 'inscriptions fermées : le secret CODE_TESTEUR n\'est pas configuré' }, 503);

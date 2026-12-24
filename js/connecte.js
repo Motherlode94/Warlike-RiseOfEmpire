@@ -142,7 +142,7 @@ function reculer(motif) { L.etat = 'hors ligne'; L.recul = Math.min(60000, L.rec
 async function relire() {
   const r = await api.appel('etat', {}, jeton());
   if (r.status === 200 && etatValide(r.etat)) { heure(r); if (r.etat.v !== L.v) L.autre = true; /* quelqu'un d'autre a écrit (autre appareil, serveur) : l'état officiel est suivi tel quel */ adopter(r.etat, { bouclier: r.bouclier, trophees: r.trophees, nom: r.nom, subis: r.subis }); return true; }
-  if (r.status === 401) { L.etat = 'erreur'; erreur('Identité refusée par le serveur : ce navigateur doit s\'inscrire à nouveau'); L.prochain = Date.now() + 3600e3; return false; }
+  if (r.status === 401) { oublier('Session terminée sur cet appareil : reconnectez-vous pour retrouver votre royaume.'); ouvrir(); return false; }
   if (r.status === 200) { L.etat = 'erreur'; erreur('Réponse inattendue du serveur à la lecture du royaume'); L.prochain = Date.now() + 30000; return false; }
   reculer(r.error || 'statut ' + r.status); return false;
 }
@@ -198,7 +198,7 @@ async function pousser(force) {
         if (lot.local && lot.local.marche) R.marche(lot.local.marche, null);
         if (!(await relire())) break; continue;
       }
-      if (r.status === 401) { L.etat = 'erreur'; erreur('Identité refusée par le serveur'); L.prochain = Date.now() + 3600e3; break; }
+      if (r.status === 401) { oublier('Session terminée sur cet appareil : reconnectez-vous pour retrouver votre royaume.'); ouvrir(); break; }
       if (r.status === 200 || r.status === 409) { L.etat = 'erreur'; erreur('Réponse inattendue du serveur (statut ' + r.status + ') : commande gardée en attente'); L.prochain = Date.now() + 30000; break; }
       reculer(r.error || 'statut ' + r.status); break; // réseau coupé ou serveur indisponible : la file est gardée, nouvel essai plus tard
     }
@@ -211,9 +211,9 @@ const b64 = (o) => btoa(String.fromCharCode(...new Uint8Array(o))).replaceAll('+
 const hasard = () => b64(crypto.getRandomValues(new Uint8Array(32)));
 let acces = null, compteMsg = '';
 async function lireAcces() { const r = await api.appel('acces', {}); acces = r.status === 200 ? { code: !!r.code, comptes: !!r.comptes } : { code: true, comptes: false }; return acces; }
-async function compteDepart() { // part vers la page de consentement de WarLike Server
+async function compteDepart(but) { // part vers la page de consentement de WarLike Server ; but : 'connexion', ou 'associer' pour relier le royaume déjà ouvert
   const verifier = hasard(), state = hasard(), challenge = b64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
-  sessionStorage.setItem(K_PKCE, JSON.stringify({ verifier, state, cree: Date.now(), comptes: COMPTES, retour: location.search }));
+  sessionStorage.setItem(K_PKCE, JSON.stringify({ verifier, state, cree: Date.now(), comptes: COMPTES, retour: location.search, but: but === 'associer' && L.moi ? 'associer' : 'connexion', pour: L.moi ? L.moi.id : null }));
   location.assign(COMPTES + '/connect/riseofempire?challenge=' + encodeURIComponent(challenge) + '&state=' + encodeURIComponent(state));
 }
 async function compteRetour() { // au retour : échange du code, rattachement du royaume, révocation de la session WarLike
@@ -225,6 +225,13 @@ async function compteRetour() { // au retour : échange du code, rattachement du
   const wls = async (chemin, corps, bearer) => { try { const r = await fetch(COMPTES + '/api/riseofempire' + chemin, { method: 'POST', credentials: 'omit', redirect: 'error', cache: 'no-store', headers: { 'content-type': 'application/json', ...(bearer ? { authorization: 'Bearer ' + bearer } : {}) }, body: JSON.stringify(corps) }); return { ...(await r.json().catch(() => ({}))), status: r.status }; } catch (e) { return { status: 0 }; } };
   const s = await wls('/exchange', { code: f.get('warlike_app_code'), verifier: p.verifier });
   if (s.status !== 200 || typeof s.token !== 'string') { compteMsg = s.status === 0 ? 'Serveur de comptes WarLike injoignable : réessayez.' : 'Connexion WarLike refusée : recommencez.'; return true; }
+  if (p.but === 'associer') { // relier le royaume déjà ouvert dans ce navigateur : le serveur exige le jeton de ce royaume et le compte vérifié
+    if (!L.moi || L.moi.id !== p.pour) { wls('/revoke', {}, s.token); compteMsg = 'Association annulée : le royaume ouvert a changé.'; return true; }
+    const a = await api.appel('associer', { bearer: s.token }, jeton()); wls('/revoke', {}, s.token);
+    if (a.status === 200) { L.moi.compte = true; ecrire(K_ID, L.moi); R.toast('Royaume relié à votre compte WarLike'); }
+    else compteMsg = a.status === 409 ? a.error : a.status === 401 ? 'Compte WarLike refusé : l\'accès au jeu ne vous a pas été accordé.' : 'Association impossible pour l\'instant : réessayez.';
+    return true;
+  }
   const r = await api.appel('compte', { bearer: s.token });
   wls('/revoke', {}, s.token); // le jeu a son propre jeton : la session WarLike n'est plus utile
   if (r.status === 200 && r.id && r.jeton && etatValide(r.etat)) {
@@ -236,11 +243,26 @@ async function compteRetour() { // au retour : échange du code, rattachement du
   return true;
 }
 
+// ------------------------------------------------------------------ sessions
+function oublier(msg) { // ce navigateur n'a plus de session : retour au mode local, le royaume reste sur le serveur
+  if (L.actif) activer(false);
+  L.moi = null; L.officiel = null; L.v = 0; L.file = []; L.profil = null; L.extra = {}; for (const k of RES) { L.recolte[k] = 0; L.pertes[k] = 0; } L.or = 0; garder();
+  try { localStorage.removeItem(K_ID); localStorage.removeItem(K_ID + '-actif'); } catch (e) { /* ignore */ }
+  compteMsg = msg || ''; confirme = false; peindre();
+}
+async function deconnecter(autres) {
+  const r = await api.appel('deconnecter', { autres: !!autres }, jeton());
+  if (autres) { R.toast(r.status === 200 ? 'Les autres appareils sont déconnectés' : 'Déconnexion des autres appareils impossible : réessayez'); return profil(); }
+  oublier(r.status === 200 || r.status === 401 ? 'Vous êtes déconnecté. Le mode local reste disponible.' : 'Déconnecté de ce navigateur ; le serveur n\'a pas pu être prévenu.');
+}
+async function profil() { const r = await api.appel('profil', {}, jeton()); if (r.status === 200) { L.profil = { compte: !!r.compte, appareils: r.appareils }; if (L.moi && L.moi.compte !== r.compte) { L.moi.compte = !!r.compte; ecrire(K_ID, L.moi); } if (dlg.open) detail(); } }
+let confirme = false;
+
 // ------------------------------------------------------------------ 5. interface
 const $ = (q) => document.querySelector(q);
 const style = document.createElement('style');
 style.textContent = '#lienBtn{background:#1e2e2a;color:#eef3ee;border-color:#31443f}#lienBtn i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:#8a8a8a}#lienBtn.ok i{background:#5fd068}#lienBtn.sync i{background:#e8b93a}#lienBtn.ko i{background:#ff6e5a}#lienBtn b{font-weight:600;color:#e8b93a;margin-left:8px}' +
-  '#lienDlg{max-width:460px;width:calc(100% - 32px);max-height:calc(100% - 32px);overflow:auto}#lienDlg h3{margin:14px 0 6px;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:#b7c9bf}#lienDlg dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0;font-size:14px}#lienDlg dt{color:#b7c9bf}#lienDlg dd{margin:0}#lienDlg ul{margin:0;padding-left:18px;font-size:13px}#lienDlg ul.ko{color:#ffb3a6}#lienDlg .row{margin-top:16px;flex-wrap:wrap}' +
+  '#lienDlg{max-width:460px;width:calc(100% - 32px);max-height:calc(100% - 32px);overflow:auto}#lienDlg h3{margin:14px 0 6px;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:#b7c9bf}#lienDlg dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0;font-size:14px}#lienDlg dt{color:#b7c9bf}#lienDlg dd{margin:0}#lienDlg ul{margin:0;padding-left:18px;font-size:13px}#lienDlg ul.ko{color:#ffb3a6}#lienDlg .row{margin-top:16px;flex-wrap:wrap}#lienDlg a.btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}' +
   '#lienDlg input{width:100%;box-sizing:border-box;min-height:48px;border-radius:12px;border:1px solid #31443f;background:#16221f;color:#eef3ee;padding:0 12px;font:inherit;font-size:16px;margin:0 0 10px;-webkit-user-select:text;user-select:text}';
 document.head.appendChild(style);
 const btn = document.createElement('button'); btn.id = 'lienBtn'; btn.className = 'chip act'; $('#acts').appendChild(btn);
@@ -260,13 +282,13 @@ function peindre() {
     btn.innerHTML = '<i></i>' + texte + plus; btn.dataset.etat = etat; btn.dataset.attente = n;
     btn.setAttribute('aria-label', 'Mode connecté : ' + texte);
   }
-  if (dlg.open && L.moi) detail();
+  if (dlg.open && L.moi && !(document.activeElement && document.activeElement.tagName === 'INPUT' && dlg.contains(document.activeElement))) detail(); // pas de réécriture pendant une saisie
 }
 function detail() {
   const etat = btn.dataset.etat;
   if (!L.moi) {
     dlg.innerHTML = '<h2>Mode connecté expérimental</h2><p class="muted">Version 0.10.0 expérimentale, réservée aux testeurs. Le serveur valide chaque action et garde le royaume officiel. Un royaume neuf est créé ; vos royaumes hors ligne et en ligne ne sont pas touchés.</p>' +
-      (acces && acces.comptes ? '<h3>Avec un compte WarLike</h3><p class="muted">Le mot de passe se saisit sur WarLike Server, jamais ici. Le royaume est rattaché au compte et se retrouve sur vos autres appareils.</p><div class="row"><button class="btn primary" data-l="compte">Se connecter avec WarLike</button></div><h3>Avec un code de testeur</h3>' : '') +
+      (acces && acces.comptes ? '<h3>Avec un compte WarLike</h3><p class="muted">Le mot de passe se saisit sur WarLike Server, jamais ici. Le royaume est rattaché au compte et se retrouve sur vos autres appareils.</p><div class="row"><button class="btn primary" data-l="compte">Se connecter avec WarLike</button><a class="btn ghost" id="lienInscription" href="' + COMPTES + '/inscription" target="_blank" rel="noopener">Créer un compte</a></div><h3>Avec un code de testeur</h3>' : '') +
       '<label for="lienCode">Code de testeur</label><input id="lienCode" type="password" autocomplete="off"><label for="lienNom">Nom du royaume</label><input id="lienNom" maxlength="20">' +
       '<p id="lienMsg" class="muted">' + esc(compteMsg) + '</p><div class="row"><button class="btn ghost" data-l="fermer">Fermer</button><button class="btn primary" data-l="inscrire">Créer le royaume</button></div>';
     if (!acces) lireAcces().then(() => { if (dlg.open && !L.moi) detail(); });
@@ -275,21 +297,32 @@ function detail() {
   const e = L.officiel, b = bouclier();
   dlg.innerHTML = '<h2>' + esc(L.moi.nom) + '</h2><p class="muted">' + (L.actif ? 'Mode connecté : le serveur fait foi.' : 'Mode local : rien n\'est envoyé, le royaume connecté attend.') + '</p>' +
     '<h3>Liaison</h3><dl><dt>État</dt><dd id="lienEtat">' + etat + (etat === 'hors ligne' ? ' · nouvel essai ' + (L.prochain > Date.now() ? 'dans ' + Math.ceil((L.prochain - Date.now()) / 1000) + ' s' : 'imminent') : '') + '</dd>' +
-    '<dt>Identité</dt><dd>' + (L.moi.compte ? 'compte WarLike' : 'code de testeur') + '</dd><dt>Dernière synchronisation</dt><dd>' + il(L.dernier) + '</dd><dt>Commandes en attente</dt><dd id="lienAttente">' + L.file.length + '</dd><dt>Conflits résolus</dt><dd>' + L.conflits + '</dd></dl>' +
+    '<dt>Dernière synchronisation</dt><dd>' + il(L.dernier) + '</dd><dt>Commandes en attente</dt><dd id="lienAttente">' + L.file.length + '</dd><dt>Conflits résolus</dt><dd>' + L.conflits + '</dd></dl>' +
     (L.file.length ? '<ul id="lienFile">' + L.file.slice(0, 6).map((l) => '<li>' + esc(nomCmd(l.cmds[0])) + '</li>').join('') + (L.file.length > 6 ? '<li>et ' + (L.file.length - 6) + ' autres</li>' : '') + '</ul>' : '') +
     (e ? '<h3>Royaume officiel</h3><dl><dt>Trophées</dt><dd id="lienTrophees">' + (L.extra.trophees || 0) + '</dd><dt>Bouclier</dt><dd id="lienBouclier">' + (b > 0 ? 'actif encore ' + duree(b) + ' : personne ne peut vous attaquer' : 'aucun : votre royaume peut être attaqué') + '</dd>' +
       '<dt>Chevalier</dt><dd>' + (e.age < 2 ? 'disponible à l\'âge II' : 'niveau ' + e.heros.niv + ' · ' + e.heros.xp + ' / ' + 4 * e.heros.niv + ' xp' + (e.heros.parti ? ' · en campagne' : '')) + '</dd>' +
       '<dt>Expéditions</dt><dd>' + ((e.marches || []).length ? e.marches.length + ' en cours' : 'aucune') + (e.assaut ? ' · un assaut en cours' : '') + '</dd><dt>Objectifs validés</dt><dd>' + (e.quete || 0) + ' sur 12</dd></dl>' : '') +
     '<h3>Journal</h3>' + (L.journal.length ? '<ul id="lienJournal">' + L.journal.map((x) => '<li>' + esc(x.texte) + ' <small>(' + il(x.quand - L.decalage) + ')</small></li>').join('') + '</ul>' : '') +
     (L.erreurs.length ? '<ul id="lienErreurs" class="ko">' + L.erreurs.map((x) => '<li>' + esc(x.texte) + ' <small>(' + il(x.quand) + ')</small></li>').join('') + '</ul>' : L.journal.length ? '' : '<p class="muted">Rien à signaler.</p>') +
+    '<h3>Compte et sessions</h3><dl><dt>Identité</dt><dd id="lienIdentite">' + (L.moi.compte ? 'compte WarLike' : 'code de testeur, sans compte') + '</dd><dt>Appareils connectés</dt><dd id="lienAppareils">' + (L.profil ? L.profil.appareils : '…') + '</dd></dl>' +
+    '<label for="lienNouveauNom">Nom du royaume</label><input id="lienNouveauNom" maxlength="20" value="' + esc(L.moi.nom) + '"><div class="row"><button class="btn ghost" data-l="renommer">Renommer</button>' +
+    (!L.moi.compte && acces && acces.comptes ? '<button class="btn ghost" data-l="associer">Relier à un compte WarLike</button>' : '') + (L.profil && L.profil.appareils > 1 ? '<button class="btn ghost" data-l="autres">Déconnecter les autres appareils</button>' : '') +
+    '<button class="btn ghost" data-l="deconnecter">' + (confirme ? 'Confirmer la déconnexion' : 'Se déconnecter') + '</button></div>' +
+    (confirme ? '<p class="muted" id="lienAvert">' + (L.moi.compte ? 'Le royaume reste sur le serveur : vous le retrouverez en vous reconnectant avec votre compte WarLike.' : 'Attention : sans compte relié, ce royaume ne pourra plus être retrouvé après la déconnexion.') + (L.file.length ? ' ' + L.file.length + ' commande(s) en attente seront perdues.' : '') + '</p>' : '') +
+    (compteMsg ? '<p class="muted" id="lienMsg2">' + esc(compteMsg) + '</p>' : '') +
     '<div class="row"><button class="btn ghost" data-l="fermer">Fermer</button>' + (L.actif ? '<button class="btn ghost" data-l="local">Passer en mode local</button><button class="btn primary" data-l="sync">Synchroniser</button>' : '<button class="btn primary" data-l="connecter">Revenir au mode connecté</button>') + '</div>';
 }
-btn.addEventListener('click', () => { detail(); if (!dlg.open) { if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', ''); } });
+function ouvrir() { confirme = false; detail(); if (!dlg.open) { if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', ''); } if (L.moi) { profil(); if (!acces) lireAcces().then(() => { if (dlg.open) detail(); }); } }
+btn.addEventListener('click', ouvrir);
 dlg.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-l]'); if (!el) return;
   const a = el.dataset.l;
   if (a === 'fermer') return dlg.close();
-  if (a === 'compte') { el.disabled = true; return compteDepart(); }
+  if (a === 'compte') { el.disabled = true; return compteDepart('connexion'); }
+  if (a === 'associer') { el.disabled = true; return compteDepart('associer'); }
+  if (a === 'autres') { el.disabled = true; return deconnecter(true); }
+  if (a === 'deconnecter') { if (!confirme) { confirme = true; return detail(); } el.disabled = true; await deconnecter(false); return detail(); }
+  if (a === 'renommer') { const nom = $('#lienNouveauNom').value.trim(); const r = await api.appel('renommer', { nom }, jeton()); if (r.status === 200) { L.moi.nom = r.nom; ecrire(K_ID, L.moi); R.toast('Royaume renommé'); } else R.toast(r.error || 'Renommage impossible'); return detail(); }
   if (a === 'sync') { L.officiel = null; L.prochain = 0; await pousser(true); return detail(); }
   if (a === 'local') { activer(false); return detail(); }
   if (a === 'connecter') { activer(true); return detail(); }
@@ -326,6 +359,6 @@ setInterval(() => { pousser(); peindre(); }, 4000);
 window.__lien = { L, api, pousser, activer, peindre, lien };
 compteRetour().then((retour) => {
   if (L.moi && lire(K_ID + '-actif') !== false) activer(true); else peindre();
-  if (retour && compteMsg) { detail(); if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', ''); }
+  if (retour && compteMsg) ouvrir();
 });
 })();

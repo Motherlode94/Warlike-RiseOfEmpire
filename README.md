@@ -148,6 +148,22 @@ Limites connues : le serveur ne simule pas les combats du royaume (raids, ennemi
 
 Essais de bout en bout dans un navigateur réel, profils PC, téléphone Android et tablette émulés : `python3 tests/connecte_e2e.py` (liaison, 25 contrôles) et `python3 tests/connecte_jeu_e2e.py` (jeu, 24 contrôles).
 
+## Comptes WarLike dans le jeu (ROE.AUTH)
+
+Prêt côté jeu, fermé tant que WarLike Server n'est pas en production avec sa migration (décision du propriétaire).
+
+- **Connexion et inscription** : « Se connecter avec WarLike » envoie vers WarLike Server, où le mot de passe se saisit ; « Créer un compte » ouvre sa page d'inscription. Le jeu ne voit jamais le mot de passe.
+- **Profil et sessions** : identité, nombre d'appareils connectés, renommage du royaume, « Déconnecter les autres appareils », « Se déconnecter » en deux temps.
+- **Reconnexion** : le même compte retrouve le même royaume, sur n'importe quel appareil (cinq au plus). Une session fermée ailleurs ramène au mode local avec un message.
+- **Association d'un royaume existant** : un royaume créé par code de testeur peut être relié à un compte, seulement depuis une session ouverte sur ce royaume, et jamais à un compte qui a déjà un royaume.
+- **Mode local sans compte** : inchangé. Aucun royaume local n'est envoyé au serveur ; se connecter crée ou retrouve un royaume de serveur distinct, et se déconnecter rend le royaume local tel qu'il était.
+
+Essai : `python3 tests/connecte_compte_e2e.py` (23 contrôles) contre un faux serveur de comptes qui applique le contrat de WarLike Server. Aucun essai n'a encore eu lieu contre le vrai WarLike Server.
+
+## Équilibrage économique (ROE.06)
+
+`node tools/equilibrage.mjs` fait tourner le moteur sans écran, mesure les rendements réels et écrit [docs/equilibrage.md](docs/equilibrage.md) : rendement des villageois, coûts rapportés au rendement, taux et plafonds hors ligne comparés, revenu cumulé de 30 minutes à 30 jours. C'est un état des lieux : aucun réglage n'a encore été changé. La simulation complète de la progression (dépenses, croissance, menaces) attend l'intelligence économique (ROE.07.A), qui jouera les parties.
+
 ## Événements de saison (ROE.EVENT)
 
 Un événement est une entrée du tableau `EVENTS` de `js/game.js` : dates, décor (teintes du sol, arbres de remplacement, monument devant le donjon, météo), objectifs, récompenses et textes. `js/evenement.js` affiche n'importe quel événement sans en connaître aucun. Les décorations sont produites par `tools/gen_assets.py` et restent dans `assets/sprites`, pour resservir.
@@ -156,7 +172,7 @@ Premier événement : **Noël au royaume**, du 20 décembre au 6 janvier, pour t
 
 En mode connecté, le serveur tient ses propres compteurs : récoltes qu'il a lui-même créditées, formations qu'il a lui-même menées à terme. Un objectif n'est validé que sur ces compteurs ; ceux du navigateur ne comptent pas, et le panneau affiche la progression officielle.
 
-À venir, un par un : Nouvel An, printemps, Pâques, été, Halloween, anniversaire du jeu, événements propres aux civilisations. Deux événements ne peuvent pas se chevaucher (un essai le vérifie).
+Les rendez-vous à venir sont préparés dans le tableau `CALENDRIER` de `js/game.js` (fiches : nom, thème, dates) : Nouvel An, printemps, Pâques, été, Halloween, anniversaire WarLike, fêtes des civilisations. Une fiche ne s'active pas ; elle devient un événement quand son décor et ses objectifs sont écrits. Chaque événement revient seul chaque année à ses dates. Deux événements ne peuvent pas se chevaucher (un essai le vérifie).
 
 Le décor ne change ni les règles ni les combats. `?evenement=non` le retire, `?evenement=noel` le montre hors saison. Essais : `node tests/evenement.test.mjs` (dates et définitions) et `python3 tests/evenement_e2e.py` (18 contrôles en navigateur).
 

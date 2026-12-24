@@ -192,3 +192,14 @@ Essai : `python3 tests/connecte_compte_e2e.py` (11 contrôles) contre un faux se
 - Compteurs officiels (`etat.stat`) : récoltes créditées par le serveur et formations menées à terme par lui. La commande `evenement` (`id`, `n`) n'accorde une récompense que si ces compteurs atteignent l'objectif, pendant l'événement, une fois par édition (`etat.ev`).
 - Progression hors ligne : à chaque appel d'un joueur, son dernier passage est noté (`presence`). Après cinq minutes d'absence au moins, le serveur crédite l'économie au ralenti (`hors-ligne` au grand livre, `etat.absence` pour l'annonce), huit heures au plus.
 - `/diag/absence` (jeton de diagnostic) recule le dernier passage d'un royaume d'essai, pour les essais automatiques.
+
+### Profil et sessions (ROE.AUTH)
+
+| Route | Rôle |
+| --- | --- |
+| `POST /jeu/profil` | nom, compte relié ou non, nombre d'appareils |
+| `POST /jeu/renommer` | renomme le royaume |
+| `POST /jeu/deconnecter` | ferme cette session ; avec `autres: true`, ferme toutes les autres |
+| `POST /jeu/associer` | relie le royaume du jeton à un compte WarLike vérifié ; refusé si le compte ou le royaume est déjà relié |
+
+Le royaume reste sur le serveur après une déconnexion. Un royaume sans compte relié n'est plus accessible une fois sa dernière session fermée.

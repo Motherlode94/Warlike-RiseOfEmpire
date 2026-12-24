@@ -291,6 +291,28 @@ export class Monde extends DurableObject {
       const R = await getEngine();
       this.tx(() => { const A = this.charger(R, b.id, now); if (!A) return; const f = absence(R, A.s, (now - vu.vu) / 1000, now); if (f) this.enregistrer(b.id, A.s, now, 'serveur', A.faits.concat([f])); });
     }
+    if (op === 'profil') { // ce que le joueur peut savoir de sa session : rien de secret
+      const lie = !!this.one('SELECT 1 x FROM joueur_compte WHERE id = ?', b.id), autres = this.one('SELECT COUNT(*) n FROM joueur_jeton WHERE id = ?', b.id).n;
+      return out({ id: b.id, nom: j.nom, compte: lie, appareils: autres + (j.jeton_sha ? 1 : 0), cree: this.one('SELECT cree FROM joueur_test WHERE id = ?', b.id).cree });
+    }
+    if (op === 'renommer') {
+      const nom = String(b.nom || '').replace(/[\u0000-\u001f<>&"'`\\]/g, '').trim().slice(0, 20);
+      if (nom.length < 3) return out({ error: 'nom trop court (3 caractères au moins)' }, 400);
+      this.sql.exec('UPDATE joueur_test SET nom = ? WHERE id = ?', nom, b.id); return out({ nom });
+    }
+    if (op === 'deconnecter') { // ferme cette session, ou toutes les autres ; le royaume reste sur le serveur
+      if (b.autres === true) { this.sql.exec('DELETE FROM joueur_jeton WHERE id = ? AND jeton_sha != ?', b.id, empreinte); if (j.jeton_sha !== empreinte) this.sql.exec("UPDATE joueur_test SET jeton_sha = '' WHERE id = ?", b.id); return out({ ok: true, autres: true }); }
+      if (j.jeton_sha === empreinte) this.sql.exec("UPDATE joueur_test SET jeton_sha = '' WHERE id = ?", b.id); else this.sql.exec('DELETE FROM joueur_jeton WHERE id = ? AND jeton_sha = ?', b.id, empreinte);
+      return out({ ok: true });
+    }
+    if (op === 'associer') { // relie ce royaume à un compte WarLike : seulement depuis une session ouverte sur ce royaume, compte vérifié par le Worker frontal
+      const compte = req.headers.get('x-roe-compte'); if (!compte) return out({ error: 'accès refusé' }, 401);
+      const cle = await this.sha('compte:' + compte), deja = this.one('SELECT id FROM joueur_compte WHERE compte_sha = ?', cle);
+      if (deja) return deja.id === b.id ? out({ ok: true, deja: true }) : out({ error: 'ce compte WarLike a déjà un royaume : déconnectez-vous, puis connectez-vous avec ce compte pour le retrouver' }, 409);
+      if (this.one('SELECT 1 x FROM joueur_compte WHERE id = ?', b.id)) return out({ error: 'ce royaume est déjà relié à un autre compte WarLike' }, 409);
+      this.sql.exec('INSERT INTO joueur_compte (compte_sha, id, lie) VALUES (?, ?, ?)', cle, b.id, now);
+      return out({ ok: true });
+    }
     if (op === 'etat') { const R = await getEngine(), st = this.statut(b.id); const r = await this.economie('etat', b, now); const d = await r.json(); const subis = this.sql.exec('SELECT l.etoiles, l.butin, l.quand, j.nom FROM livre l LEFT JOIN joueur_test j ON j.id = l.attaquant WHERE l.cible = ? ORDER BY l.quand DESC LIMIT 5', b.id).toArray().map((l) => ({ par: l.nom || 'un royaume', etoiles: l.etoiles, butin: JSON.parse(l.butin), quand: l.quand }));
       return out({ ...d, nom: j.nom, bouclier: st.bouclier, trophees: st.trophees, subis, serveur: now }, r.status); }
     if (['commandes', 'marchand', 'carte', 'livre'].includes(op)) { try { return await this.economie(op, b, now); } catch (e) { if (e instanceof Refus) return out({ error: 'commande ' + (e.i + 1) + ' refusée : ' + e.refus, commande: e.i, refus: e.refus }, 400); throw e; } }

@@ -10,8 +10,12 @@ Règles permanentes : navigateur seulement (PC, Android, tablette, même priorit
 | ROE.05-INT | Branchement du jeu au serveur autoritaire (0.10.0 expérimentale) | en cours | ROE.04 |
 | ROE.05 | Progression hors ligne | fait en local et en mode connecté (crédit par le serveur) ; valeurs à régler en ROE.06 | ROE.05-INT |
 | ROE.EVENT | Événements de saison réutilisables | système en place, Noël livré ; les autres événements viendront un par un, sans interrompre le gameplay | ROE.05-INT |
-| ROE.06 | Équilibrage économique et militaire | à faire | ROE.05-INT |
-| ROE.07 | Intelligence des civilisations adverses | à faire | ROE.06 |
+| ROE.AUTH | Comptes WarLike : connexion, profil, sessions, association d'un royaume | prêt côté jeu (fermé) ; pull request 79 relue, avec procédure de restauration ; attend la validation du propriétaire | ROE.05-INT |
+| ROE.06 | Équilibrage économique | étape 1 faite : mesures et options (`docs/equilibrage.md`) ; réglages à arbitrer, puis simulation complète avec ROE.07.A | ROE.05 |
+| ROE.06b | Équilibrage militaire | à faire | ROE.06 |
+| ROE.07.A | Intelligence artificielle économique (mêmes règles que le joueur, plusieurs profils) | à faire ; servira aussi à simuler la progression pour ROE.06 | ROE.06 étape 1 |
+| ROE.07 | Intelligence militaire et stratégique des civilisations | à faire | ROE.07.A |
+| ROE.EVENT.02 | Calendrier des événements | fiches préparées dans le jeu (`CALENDRIER`) ; missions à écrire une par une | ROE.EVENT |
 | ROE.08 à ROE.19 | Rétention, couronnes, social, saisons, certification finale | à faire, détail dans la feuille de suivi | ROE.05 à ROE.07 |
 
 ## ROE.05-INT, point par point
