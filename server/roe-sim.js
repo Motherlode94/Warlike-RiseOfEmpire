@@ -480,10 +480,33 @@ function paintGround(n, color, seed) {
   return c;
 }
 const GRASS = ['#5f9950', '#639d53', '#5b944d', '#67a257'];
+// ------------------------------------------------------------------ Noël au royaume (extension de saison, du 20 décembre au 6 janvier)
+// Décor seulement à l'écran ; les trois cadeaux se gagnent en jouant, une fois par hiver. Rien ici ne touche aux combats ni au tirage du jeu.
+const NOEL = { cadeaux: [
+  { t: 'Rentrez 150 de bois pour la veillée', stat: 'wood', n: 150, gain: { food: 80, gold: 40 } },
+  { t: 'Rentrez 150 de nourriture pour le festin', stat: 'food', n: 150, gain: { wood: 80, gold: 40 } },
+  { t: 'Formez 3 unités pour la garde de Noël', stat: 'trained', n: 3, gain: { stone: 60, gold: 60 } }] };
+const noelActif = (ms) => { const d = new Date(ms), m = d.getUTCMonth() + 1, j = d.getUTCDate(); return (m === 12 && j >= 20) || (m === 1 && j <= 6); };
+const noelAn = (ms) => { const d = new Date(ms); return d.getUTCMonth() === 0 ? d.getUTCFullYear() - 1 : d.getUTCFullYear(); }; // l'hiver porte l'année de son mois de décembre
+const NEIGE = !HEADLESS && !TEST && (/[?&]noel=oui\b/.test(location.search) || (noelActif(Date.now()) && !/[?&]noel=non\b/.test(location.search))); // ?noel=oui pour voir le décor hors saison, ?noel=non pour le retirer
+const SNOW = ['#e6eef1', '#edf3f5', '#dfe8ec', '#f2f6f7'];
+function noelEtat() { // progression de cet hiver, comptée depuis le premier jour joué pendant l'événement
+  const an = noelAn(Date.now());
+  if (!S.noel || S.noel.an !== an) S.noel = { an, base: { wood: S.stat.wood, food: S.stat.food, trained: S.stat.trained }, pris: [] };
+  return S.noel;
+}
+function noelPrendre(i) { // ouvre un cadeau gagné ; en mode connecté, le serveur le valide (une fois par hiver, pendant l'événement)
+  const c = NOEL.cadeaux[i]; if (!c || siege || !NEIGE) return false;
+  const e = noelEtat(); if (e.pris.includes(i) || S.stat[c.stat] - (e.base[c.stat] || 0) < c.n) return false;
+  e.pris.push(i); for (const k in c.gain) S.res[k] += c.gain[k];
+  if (lien) lien.cmd({ k: 'noel', n: i });
+  toast('Cadeau de Noël · ' + Object.keys(c.gain).map((k) => '+' + c.gain[k] + ' ' + { food: 'nourriture', wood: 'bois', stone: 'pierre', gold: 'or' }[k]).join(', ')); save(); return true;
+}
 function buildGround() {
   if (HEADLESS) return;
   ground = paintGround(N, (i, j, r) => {
     const d = hyp(i - PC[0] - 0.5, j - PC[1] - 0.5), e = hyp(i - EC[0] - 0.5, j - EC[1] - 0.5);
+    if (NEIGE) return d < 2.6 ? '#c9bfa8' : e < 3.2 ? '#9a968e' : d < 3.4 && r() < 0.5 ? '#d5dfd2' : SNOW[(r() * 4) | 0]; // sol enneigé du royaume
     return d < 2.6 ? '#b59a6a' : e < 3.2 ? '#8a8272' : d < 3.4 && r() < 0.5 ? '#8fa860' : GRASS[(r() * 4) | 0];
   }, S.seed ^ 0x9e3779b9);
 }
@@ -1418,10 +1441,12 @@ function draw() {
   for (const f of foes) { if (!seen(f)) continue; const [wx, wy] = tw(f.x, f.y); list.push([f.x + f.y, 4, f, wx, wy]); }
   if (trader) { const [wx, wy] = tw(trader.x, trader.y); list.push([trader.x + trader.y, 5, trader, wx, wy]); }
   if (placing) for (const [gx, gy, good] of ghostTiles()) { if (!good) continue; const n = B[placing.type].size, cx = gx + (n - 1) / 2, cy = gy + (n - 1) / 2; list.push([gx + gy + n - 1 + 0.01, 3, placing, (cx - cy) * HW, (cx + cy) * HH]); }
+  if (NEIGE && !siege) { const x = PC[0] - 1, y = PC[1] + 2; if (inMap(x, y) && !occ.get(key(x, y)) && explored[key(x, y)]) { const [wx, wy] = tw(x, y); list.push([x + y, 8, null, wx, wy]); } } // sapin de Noël devant le donjon, tant que la case est libre
   list.sort((a, b) => a[0] - b[0]);
 
   for (const [, kind, o, wx, wy] of list) {
-    if (kind === 0) blit(o.type, wx, wy);
+    if (kind === 8) { blit('sapin_noel', wx, wy); blit('cadeaux', wx + 30, wy + 12, 0.9); continue; }
+    if (kind === 0) blit(NEIGE && (o.type === 'sapin' || o.type === 'chene') ? o.type + '_neige' : o.type, wx, wy);
     else if (kind === 5) { blit('marchand', wx, wy - (o.state !== 'stay' ? Math.abs(Math.sin(o.ph || 0)) * 3 : 0), 1.15, o.flip); if (o.state === 'stay') badge(wx, wy - 92, 'Marchand'); }
     else if (kind === 7) blit(o.dir >= 2 ? o.type + '_dos' : o.type, wx, wy, 1, o.dir % 2 === 1);
     else if (kind === 2 || kind === 4) {
@@ -2115,6 +2140,8 @@ async function start() {
     spawn, spread, addFoe, placeBuilding, orderGather, orderFarm, orderMove, orderAttack, orderBuild, see, age, popUsed, popCap, armyCount, snapshot,
     issue, applyCmd, replaySiege, settle, judge, AGE_COST, AGE_TIME, BUILD_ORDER,
     // mode connecté : branchement du lien, application des stocks officiels, recensement des troupes, passage au royaume « serveur »
+    NOEL, noelActif, noelAn, noel: { actif: NEIGE, cadeaux: NOEL.cadeaux, etat: () => noelEtat(), prendre: noelPrendre },
+    noelOfficiel(e) { if (!NEIGE || !e || !e.noel) return; const l = noelEtat(); if (l.an === e.noel.an) for (const i of e.noel.pris) if (!l.pris.includes(i)) l.pris.push(i); }, // cadeaux déjà ouverts sur un autre appareil
     lier(o) { lien = o; }, afterSwitch, toast,
     depuisOfficiel(e, maintenant) { // rebâtit le royaume affiché à partir de l'état officiel : même carte, mêmes bâtiments, mêmes effectifs sur tous les appareils
       const st = newState(); st.seed = e.graine; st.faction = S.faction; st.quest = S.quest; st.raid = S.raid; st.stat = S.stat;
@@ -2208,6 +2235,7 @@ async function start() {
       return null;
     },
   };
+  if (NEIGE) { const sc = document.createElement('script'); sc.src = 'js/noel.js'; document.body.appendChild(sc); } // extension de saison : chargée seulement pendant l'événement
   if (!TEST && !HEADLESS && (/[?&]connecte\b/.test(location.search) || /^#warlike_app_code=/.test(location.hash))) { /* le second cas : retour de la connexion par compte WarLike */ const sc = document.createElement('script'); sc.src = 'js/connecte.js'; document.body.appendChild(sc); } // mode connecté expérimental : jamais chargé sans ce paramètre
   if (TEST && !HEADLESS) { const sc = document.createElement('script'); sc.src = DUEL ? 'tests/duel.js' : 'tests/scenarios.js'; document.body.appendChild(sc); }
 }

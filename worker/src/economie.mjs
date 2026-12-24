@@ -164,6 +164,15 @@ export function appliquer(R, s, c, now) { // une commande : modifie s et renvoie
     s.unites.villageois = 1;
     return { op: 'refugie', delta: {} };
   }
+  if (c.k === 'noel') { // Noël au royaume : un cadeau, une fois par hiver, seulement pendant l'événement (horloge du serveur). La progression elle-même n'est pas vérifiable ici.
+    const cadeau = R.NOEL.cadeaux[c.n];
+    if (!Number.isInteger(c.n) || !cadeau) return refus('cadeau inconnu');
+    if (!R.noelActif(now)) return refus('l\'événement de Noël est terminé');
+    const an = R.noelAn(now); if (!s.noel || s.noel.an !== an) s.noel = { an, pris: [] };
+    if (s.noel.pris.includes(c.n)) return refus('cadeau déjà ouvert');
+    s.noel.pris.push(c.n); for (const k in cadeau.gain) s.res[k] += cadeau.gain[k];
+    return { op: 'noel', delta: { ...cadeau.gain }, cadeau: c.n };
+  }
   if (c.k === 'prime') { // or des combats (ennemis abattus, raid repoussé, camp détruit) : le serveur ne voit pas ces combats, il borne ce qu'ils peuvent rapporter
     const dit = Number(c.or); if (!Number.isFinite(dit) || dit < 0) return refus('prime illisible');
     s.droitOr = Math.min(OR_MAX, (s.droitOr === undefined ? 60 : s.droitOr) + Math.max(0, (now - (s.tOr || s.cree || now)) / 1000)); s.tOr = now;

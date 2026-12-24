@@ -462,6 +462,60 @@ def sapin():
     return s
 
 
+SNOW = '#eef4f6'
+
+
+def sapin_neige():  # Noël au royaume : le même sapin, branches chargées de neige
+    s = Pr()
+    s.ground(-16, -16, 18, 18, 0.22)
+    s.cyl(0, 0, 0, 12, 4, WOOD_D)
+    s.cone(0, 0, 9, 28, 17, PINE)
+    s.cone(0, 0, 21, 16, 13, SNOW)
+    s.cone(0, 0, 26, 24, 13, PINE)
+    s.cone(0, 0, 37, 14, 10, SNOW)
+    s.cone(0, 0, 42, 22, 9, PINE)
+    s.cone(0, 0, 52, 12, 6, SNOW)
+    return s
+
+
+def chene_neige():
+    s = Pr()
+    s.ground(-18, -18, 20, 20, 0.22)
+    s.cyl(0, 0, 0, 22, 5, WOOD_D)
+    s.circle2(-12, 6, 34, 15, LEAF, 0.85)
+    s.circle2(10, -6, 36, 16, LEAF, 0.85)
+    s.circle2(0, 0, 46, 21, LEAF)
+    s.circle2(-10, 5, 41, 10, SNOW)
+    s.circle2(9, -5, 43, 11, SNOW)
+    s.circle2(0, 0, 55, 14, SNOW)
+    return s
+
+
+def sapin_noel():  # grand sapin décoré, planté près du donjon pendant l'événement
+    s = Pr()
+    s.ground(-22, -22, 24, 24, 0.22)
+    s.cyl(0, 0, 0, 14, 5, WOOD_D)
+    s.cone(0, 0, 10, 36, 23, PINE)
+    s.cone(0, 0, 32, 30, 17, PINE)
+    s.cone(0, 0, 52, 26, 11, PINE)
+    for x, y, z, c in ((-14, 8, 16, '#d8452f'), (12, 12, 15, '#e8b93a'), (0, 18, 14, '#4f8fd0'), (-9, 6, 36, '#e8b93a'), (9, 8, 35, '#d8452f'), (-5, 4, 55, '#4f8fd0'), (5, 5, 54, '#e8b93a'), (16, -2, 18, '#eef4f6'), (-2, 9, 40, '#eef4f6')):
+        s.circle2(x, y, z, 3.4, c)
+    s.circle2(0, 0, 80, 5.5, '#f2cf4a')
+    return s
+
+
+def cadeaux():  # trois cadeaux au pied du sapin
+    s = Pr()
+    s.ground(-14, -14, 16, 16, 0.2)
+    s.box(-11, -3, 0, -1, 7, 9, '#c8452f')
+    s.box(2, -9, 0, 10, -1, 7, '#3f7fbf')
+    s.box(1, 3, 0, 8, 10, 6, '#4f9d57')
+    s.circle2(-6, 2, 10, 2.4, '#f2cf4a')
+    s.circle2(6, -5, 8, 2.2, '#f2cf4a')
+    s.circle2(4.5, 6.5, 7, 2, '#f2cf4a')
+    return s
+
+
 def chene():
     s = Pr()
     s.ground(-18, -18, 20, 20, 0.22)
@@ -730,6 +784,10 @@ CATALOG = [
     ('belier', belier, 'vehicules', 'Bélier', 'Siège · brise les portes', 1),
     ('sapin', sapin, 'props', 'Sapin', 'Bois', 1),
     ('chene', chene, 'props', 'Chêne', 'Bois', 1),
+    ('sapin_neige', sapin_neige, 'props', 'Sapin enneigé', 'Noël au royaume', 1),
+    ('chene_neige', chene_neige, 'props', 'Chêne enneigé', 'Noël au royaume', 1),
+    ('sapin_noel', sapin_noel, 'props', 'Sapin de Noël', 'Noël au royaume', 1),
+    ('cadeaux', cadeaux, 'props', 'Cadeaux', 'Noël au royaume', 1),
     ('rocher', rocher, 'props', 'Rocher', 'Pierre', 1),
     ('tas_bois', tas_bois, 'props', 'Tas de bois', 'Stock', 1),
     ('tas_pierre', tas_pierre, 'props', 'Tas de pierre', 'Stock', 1),

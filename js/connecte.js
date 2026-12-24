@@ -94,7 +94,7 @@ function resoudre(c) { // traduit une commande du jeu en commande du serveur ; n
   if (c.k === 'demolir' || c.k === 'ruine') o.id = b.id; else o.b = b.id;
   return o;
 }
-const NOMS = { construire: (c) => 'Construction : ' + c.type, demolir: () => 'Démolition', former: (c) => 'Formation : ' + c.u, rechercher: (c) => 'Recherche : ' + c.id, age: () => 'Passage d\'âge', echange: () => 'Échange avec le marchand', expedition: () => 'Départ en expédition', quete: () => 'Objectif atteint', refugie: () => 'Réfugié', ruine: () => 'Bâtiment perdu', recolte: () => 'Récolte et effectifs' };
+const NOMS = { construire: (c) => 'Construction : ' + c.type, demolir: () => 'Démolition', former: (c) => 'Formation : ' + c.u, rechercher: (c) => 'Recherche : ' + c.id, age: () => 'Passage d\'âge', echange: () => 'Échange avec le marchand', expedition: () => 'Départ en expédition', quete: () => 'Objectif atteint', refugie: () => 'Réfugié', noel: () => 'Cadeau de Noël', ruine: () => 'Bâtiment perdu', recolte: () => 'Récolte et effectifs' };
 const nomCmd = (c) => (NOMS[c.k] ? NOMS[c.k](c) : c.k);
 
 // ------------------------------------------------------------------ 3. synchronisation
@@ -114,7 +114,7 @@ function ecran(e) { // réaligne l'écran sur l'état officiel ; seulement quand
     R.officiel(s);
   }
   L.autre = false;
-  R.heros(e.heros);
+  R.heros(e.heros); R.noelOfficiel(e);
   // expéditions : chaque marche locale validée par le serveur reçoit son résultat officiel ; une marche inconnue du serveur rentre
   const prises = new Set(R.marches().filter((m) => m.off).map((m) => m.off.id));
   for (const m of R.marches().filter((x) => x.srv && !x.off)) {

@@ -148,6 +148,12 @@ Limites connues : le serveur ne simule pas les combats du royaume (raids, ennemi
 
 Essais de bout en bout dans un navigateur réel, profils PC, téléphone Android et tablette émulés : `python3 tests/connecte_e2e.py` (liaison, 25 contrôles) et `python3 tests/connecte_jeu_e2e.py` (jeu, 24 contrôles).
 
+## Noël au royaume (extension de saison)
+
+Du 20 décembre au 6 janvier, pour tous les joueurs et dans tous les modes : royaume sous la neige, arbres enneigés, sapin décoré devant le donjon, neige qui tombe, et un bouton « Noël » avec trois cadeaux à gagner en jouant (rentrer 150 de bois, rentrer 150 de nourriture, former 3 unités). Chaque cadeau s'ouvre une fois par hiver, sans limite de jour. En mode connecté, le serveur valide chaque cadeau : une fois, et seulement pendant l'événement ; il ne peut pas vérifier la progression elle-même.
+
+Le décor ne change ni les règles ni les combats. `?noel=non` le retire, `?noel=oui` le montre hors saison. Essai : `python3 tests/noel_e2e.py` (14 contrôles).
+
 ## Non-régression automatique
 
 `node tools/regression.mjs` enchaîne toutes les suites (moteur, rejeu, service 0.9.1, Worker, migration, audit, scénarios du jeu, duel, mode connecté) et affiche un bilan. `--rapide` saute les parcours en navigateur. La même commande tourne sur GitHub à chaque envoi sur `main` (`.github/workflows/regression.yml`), contre un Worker local et sans aucun secret.

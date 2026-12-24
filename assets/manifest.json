@@ -324,6 +324,50 @@
    "ay": 120,
    "size": 1
   },
+  "sapin_neige": {
+   "file": "sapin_neige.svg",
+   "cat": "props",
+   "name": "Sapin enneigé",
+   "role": "Noël au royaume",
+   "w": 128,
+   "h": 160,
+   "ax": 64,
+   "ay": 120,
+   "size": 1
+  },
+  "chene_neige": {
+   "file": "chene_neige.svg",
+   "cat": "props",
+   "name": "Chêne enneigé",
+   "role": "Noël au royaume",
+   "w": 128,
+   "h": 160,
+   "ax": 64,
+   "ay": 120,
+   "size": 1
+  },
+  "sapin_noel": {
+   "file": "sapin_noel.svg",
+   "cat": "props",
+   "name": "Sapin de Noël",
+   "role": "Noël au royaume",
+   "w": 128,
+   "h": 160,
+   "ax": 64,
+   "ay": 120,
+   "size": 1
+  },
+  "cadeaux": {
+   "file": "cadeaux.svg",
+   "cat": "props",
+   "name": "Cadeaux",
+   "role": "Noël au royaume",
+   "w": 128,
+   "h": 160,
+   "ax": 64,
+   "ay": 120,
+   "size": 1
+  },
   "rocher": {
    "file": "rocher.svg",
    "cat": "props",
