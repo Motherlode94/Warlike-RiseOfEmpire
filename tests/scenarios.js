@@ -318,6 +318,34 @@ const tests = [
     const sn = R.snapNet();
     ok(sn.b.some((b) => b[0] === 'donjon') && sn.res.food === Math.floor(S().res.food) && !('token' in sn), 'photo du royaume incomplète');
   }],
+  ['Autres joueurs : un assaut rejoué à partir de ses ordres donne exactement le même résultat', () => {
+    const snap = R.botSnap(2), loot = { food: 300, wood: 300, stone: 300, gold: 300 }, army = { lancier: 16, archer: 6, catapulte: 2 };
+    const o = { snap, loot, army, hero: true, tech: ['lames'], age: 3, heroLvl: 2, seed: 4242 };
+    const play = () => { // l'assaut tel que le joueur le mène, ordres donnés par issue()
+      R.reset(SEED); S().b[0].lvl = 3;
+      const m = { id: 77, units: { ...army }, hero: true, phase: 'ready', t: 1, total: 1, rival: { kind: 'rival', id: 'bot1', bot: true, lvl: 2, name: 'x', x: 3, y: 3, size: 2 } };
+      S().w.marches.push(m);
+      R.beginSiege(m, snap, loot, o.seed, null, o);
+      const ids = R.units().map((u) => u.id), dj = S().foe.b.find((b) => b.type === 'donjon'), tour = S().foe.b.find((b) => b.type === 'tour');
+      R.issue({ k: 'a', u: ids, b: tour.id }); R.sim(6);
+      R.issue({ k: 'm', u: ids.slice(0, 5), x: 14, y: 16 }); R.issue({ k: 'a', u: [999], b: dj.id }); R.sim(3); // un ordre sans objet est sans effet
+      R.issue({ k: 's', u: ids.slice(5, 8) }); R.sim(2);
+      R.issue({ k: 'a', u: ids, b: dj.id });
+      const log = R.siege().log.slice();
+      R.sim(200, () => !!R.siege()); closeReport();
+      return { res: JSON.stringify(R.lastSiege()), log };
+    };
+    const a = play(), b = play();
+    ok(a.res === b.res, 'deux parties identiques divergent : ' + a.res + ' / ' + b.res);
+    ok(a.log.length === 5 && a.log[1].t === 120 && a.log[4].t === 220, 'les ordres ne sont pas datés par tour : ' + JSON.stringify(a.log.map((c) => c.t)));
+    R.reset(SEED + 9); army.lancier = 16;
+    const replay = JSON.stringify(R.replaySiege({ ...o, log: a.log }));
+    ok(replay === a.res, 'le rejeu diverge de la partie : ' + replay + ' / ' + a.res);
+    ok(JSON.parse(a.res).stars >= 2, 'cet assaut devait réussir : ' + a.res);
+    const none = R.replaySiege({ ...o, log: [] }), fled = R.replaySiege({ ...o, log: [{ t: 0, k: 'end' }] });
+    ok(none.stars === 0 && fled.stars === 0 && fled.left.lancier === 16 && fled.ticks === 0, 'sans ordre ou en retraite, pas de victoire');
+    ok(JSON.stringify(R.replaySiege({ ...o, seed: 4243, log: a.log })) !== a.res, 'la graine ne change rien au combat');
+  }],
   ['Sauvegarde : unités, ordres, carte explorée et base ennemie sont conservés', () => {
     const v = vil()[0], p = near(trees(), v);
     R.orderGather(v, p); R.spawn('lancier', 12, 12);

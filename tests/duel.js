@@ -1,6 +1,6 @@
 /* Essai de bout en bout des attaques entre joueurs, joué contre le vrai service en ligne : ouvrir index.html?duel
  * Deux royaumes d'essai sont inscrits, l'un attaque l'autre avec le vrai moteur du jeu, puis les deux sont retirés.
- * Rien n'est simulé côté serveur. Chaque passage écrit une quinzaine de fiches dans le stockage en ligne.
+ * Le service rejoue l'assaut avec le moteur du jeu : l'essai vérifie que son résultat est celui de la partie jouée ici. Chaque passage écrit une quinzaine de fiches dans le stockage en ligne.
  */
 (async () => {
 'use strict';
@@ -47,54 +47,73 @@ try {
   const card = (r.d.targets || []).find((c) => c.id === B.id);
   line(!!card && card.name === B.name && !('token' in card) && !('snap' in card), 'Attaquant : le défenseur apparaît parmi les cibles, sans jeton ni détail du royaume');
 
-  // 4. reconnaissance : le royaume reçu est bien celui publié
-  r = await post('scout', { ...idA, target: B.id });
-  const snap = r.d.snap, loot = r.d.loot;
-  line(r.status === 200 && JSON.stringify(snap.b) === JSON.stringify(snapB.b) && snap.army.lancier === 3 && snap.seed === 777, 'Reconnaissance : bâtiments, garnison et carte du défenseur reçus à l\'identique');
+  // 4. l'ancienne porte est fermée : un résultat déclaré par le navigateur est refusé
+  r = await post('result', { ...idA, target: B.id, stars: 3, loot: { food: 9999, wood: 9999, stone: 9999, gold: 9999 } });
+  line(r.status === 410, 'Triche : annoncer soi-même une victoire est refusé par le service');
+  r = await post('assault/start', { ...idA, target: B.id, army: { lancier: 60, archer: 60, catapulte: 60 }, hero: false, snap: R.snapNet() });
+  line(r.status === 400, 'Triche : une armée impossible pour ce royaume est refusée (' + (r.d.error || '') + ')');
+
+  // 5. session d'assaut : le serveur fige la cible, valide l'armée et donne la graine
+  for (let i = 0; i < 6; i++) R.place('maison', true);
+  S().b[0].lvl = 3; R.place('caserne', true);
+  const army = { lancier: 18, archer: 6, catapulte: 2 };
+  const snapA = R.snapNet();
+  r = await post('assault/start', { ...idA, target: B.id, army, hero: false, snap: snapA });
+  const ses = r.d, snap = ses.snap, loot = ses.loot;
+  line(r.status === 200 && /^[a-f0-9]{32}$/.test(ses.sid) && ses.seed > 0 && JSON.stringify(snap.b) === JSON.stringify(snapB.b) && snap.army.lancier === 3 && snap.seed === 777, 'Session ouverte : royaume du défenseur reçu à l\'identique, graine fournie par le serveur');
   line(loot && loot.gold === 500 && loot.food === 500, 'Butin possible : un quart des réserves (500 de chaque), sous le plafond de l\'âge II');
 
-  // 5. l'assaut, avec le vrai moteur
-  R.spread(12, 13, 26).forEach((c, i) => R.spawn(i < 18 ? 'lancier' : i < 24 ? 'archer' : 'catapulte', c[0], c[1]));
-  const m = { id: 9001, node: 'x', units: { lancier: 18, archer: 6, catapulte: 2 }, hero: false, t: 1, total: 1, phase: 'ready', loot: null, rival: { kind: 'rival', id: B.id, name: B.name, x: 5, y: 5, size: 2 } };
-  for (const u of R.units().slice()) if (u.type !== 'villageois') u.hp = 0;
-  R.sim(0.2); S().w.marches.push(m);
+  // 6. l'assaut, joué dans ce navigateur avec le vrai moteur ; chaque ordre est journalisé
+  const m = { id: 9001, node: 'x', units: army, hero: false, t: 1, total: 1, phase: 'ready', loot: null, rival: { kind: 'rival', id: B.id, name: B.name, x: 5, y: 5, size: 2 } };
+  S().w.marches.push(m);
   const homeSeed = S().seed;
-  R.beginSiege(m, snap, loot);
+  R.beginSiege(m, snap, loot, ses.seed, null, ses);
   const dj = S().foe.b.find((b) => b.type === 'donjon');
   line(!!R.siege() && S().seed === 777 && !!dj && S().foe.b.length === snapB.b.length && R.foes().length === 3, 'Assaut : le royaume du défenseur est chargé chez l\'attaquant, avec sa garnison');
-  R.orderAttack(R.units(), dj);
+  const ids = R.units().map((u) => u.id);
+  R.issue({ k: 'a', u: ids, b: dj.id });
+  R.sim(8); R.issue({ k: 'm', u: ids.slice(0, 4), x: 12, y: 16 }); R.sim(4); R.issue({ k: 'a', u: ids, b: dj.id });
+  const log = R.siege().log.slice();
   R.sim(200, () => !!R.siege());
   closeReport();
   const res = R.lastSiege();
-  line(!R.siege() && S().seed === homeSeed && res && res.stars >= 2, 'Assaut terminé : ' + (res ? res.stars + ' étoile(s), ' + Math.round(res.frac * 100) + ' % détruit' : 'pas de résultat') + ', retour au royaume de l\'attaquant');
+  line(!R.siege() && S().seed === homeSeed && res && res.stars >= 2, 'Assaut terminé chez l\'attaquant : ' + (res ? res.stars + ' étoile(s), ' + Math.round(res.frac * 100) + ' % détruit, ' + log.length + ' ordres' : 'pas de résultat'));
 
-  // 6. le résultat est transmis ; le serveur plafonne un butin gonflé
-  const greedy = { food: 999999, wood: res.loot.wood, stone: res.loot.stone, gold: res.loot.gold };
-  r = await post('result', { ...idA, target: B.id, stars: res.stars, loot: greedy });
-  const cap = Math.floor(500 * res.stars / 3);
-  line(r.status === 200 && r.d.loot.food === cap && r.d.loot.gold === res.loot.gold && r.d.trophies === 10 * res.stars, 'Résultat enregistré : butin plafonné par le serveur à ' + cap + ' par ressource, ' + r.d.trophies + ' trophées');
-  const sent = r.d.loot;
+  // 7. le serveur rejoue les ordres avec le même moteur : son résultat fait foi, et doit être le même
+  await new Promise((ok) => setTimeout(ok, Math.max(0, log[log.length - 1].t * R.STEP * 1000 - 4000))); // le journal ne peut pas devancer l'horloge du serveur
+  const t1 = performance.now();
+  r = await post('assault/finish', { ...idA, sid: ses.sid, log, stars: 3, loot: { food: 9999, wood: 9999, stone: 9999, gold: 9999 } });
+  const off = r.d, ms = Math.round(performance.now() - t1);
+  line(r.status === 200, 'Le serveur a rejoué l\'assaut en ' + ms + ' ms' + (r.status === 200 ? '' : ' — refus ' + r.status + ' : ' + (off.error || 'pas de réponse lisible')));
+  line(r.status === 200 && off.stars === res.stars && off.ticks === res.ticks && JSON.stringify(off.left) === JSON.stringify(res.left) && JSON.stringify(off.loot) === JSON.stringify(res.loot),
+    'Résultat officiel identique à la partie jouée : ' + off.stars + ' étoile(s), survivants ' + JSON.stringify(off.left) + ' (navigateur : ' + res.stars + ', ' + JSON.stringify(res.left) + ')');
+  const cap = Math.floor(500 * (off.stars || 0) / 3);
+  line(r.status === 200 && off.loot.food === cap && off.trophies === 10 * off.stars, 'Butin officiel : ' + cap + ' par ressource ; la victoire à 3 étoiles et les 9999 glissés dans la requête sont ignorés');
+  const sent = off.loot || {};
+  r = await post('assault/finish', { ...idA, sid: ses.sid, log: [] });
+  const r2 = await post('assault/finish', { id: B.id, token: B.token, sid: ses.sid, log });
+  line(r.status === 200 && r.d.stars === off.stars && r.d.trophies === off.trophies && r2.status === 403, 'Requête rejouée : même résultat, trophées inchangés ; la session est refusée à un autre joueur');
 
-  // 7. le défenseur revient : il découvre l'attaque
+  // 8. le défenseur revient : il découvre l'attaque, une seule fois
   r = await post('sync', { ...idB, name: B.name, power: powB, faction: '#2f6fc8', snap: snapB, changed: false });
   const att = (r.d.inbox || [])[0];
-  line(r.d.inbox.length === 1 && att.from === A.name && att.stars === res.stars && att.loot.gold === sent.gold && r.d.shield > Date.now(), 'Défenseur de retour : une attaque de « ' + (att && att.from) + ' » dans sa boîte, bouclier actif');
+  line(r.d.inbox.length === 1 && att.from === A.name && att.stars === off.stars && att.loot.gold === sent.gold && r.d.shield > Date.now(), 'Défenseur de retour : une seule attaque de « ' + (att && att.from) + ' » dans sa boîte, bouclier actif');
   R.reset(777); for (const k in S().res) S().res[k] = 2000;
   R.applyInbox(r.d.inbox);
   const shown = document.querySelector('#reportBody').textContent;
-  line(S().res.gold === 2000 - sent.gold && S().res.food === 2000 - sent.food && shown.indexOf(A.name) >= 0, 'Défenseur : ses réserves baissent du butin pris et le rapport nomme l\'attaquant');
+  line(S().res.gold === 2000 - sent.gold && S().res.food === 2000 - sent.food && shown.indexOf(A.name) >= 0, 'Défenseur : ses réserves baissent du butin officiel et le rapport nomme l\'attaquant');
   closeReport();
   r = await post('sync', { ...idB, name: B.name, power: powB, snap: snapB, changed: false });
   line(r.d.inbox.length === 0, 'La même attaque n\'est pas comptée deux fois');
 
-  // 8. bouclier
+  // 9. bouclier
   r = await post('targets', idA);
-  const again = await post('scout', { ...idA, target: B.id });
+  const again = await post('assault/start', { ...idA, target: B.id, army, hero: false, snap: snapA });
   line(!(r.d.targets || []).some((c) => c.id === B.id) && again.status === 409, 'Bouclier : le défenseur n\'est plus proposé et ne peut plus être attaqué');
 } catch (e) {
   line(false, 'Erreur inattendue : ' + (e && e.message));
 } finally {
-  // 9. ménage : les deux royaumes d'essai sont retirés
+  // 10. ménage : les deux royaumes d'essai sont retirés
   let clean = true;
   for (const p of [A, B]) if (p && p.id) { const r = await post('leave', { id: p.id, token: p.token }).catch(() => ({ status: 0 })); if (r.status !== 200) clean = false; }
   if (A && A.id) { const r = await post('targets', { id: A.id, token: A.token }).catch(() => ({ status: 0 })); if (r.status !== 401) clean = false; }
