@@ -4,7 +4,7 @@ Jeu de stratégie / gestion médiéval en vue 3/4 isométrique, **jouable unique
 
 Aucune dépendance, aucun build : HTML + Canvas 2D + JavaScript.
 
-État : **prototype 0.5**.
+État : **prototype 0.6**.
 
 ## Lancer
 
@@ -39,14 +39,17 @@ Le jeu reprend les bases des grands jeux de stratégie temps réel médiévaux, 
 - **Civilisation ennemie sur la même carte** : une forteresse et ses camps à l'autre bout du royaume, une garnison qui se renforce, des raids qui partent de là pour attaquer vos bâtiments et vos convois. Détruire la forteresse fait tomber toute la base ; un ennemi plus fort revient un quart d'heure plus tard.
 - **Armée** : lanciers, archers, catapultes (efficaces contre les bâtiments) et le chevalier, héros qui gagne des niveaux.
 - **Carte du monde** : camps de brigands et Forteresse noire à attaquer en expédition, avec choix des troupes, rapport de bataille et butin.
+- **Recherches** : dix améliorations à acheter dans les bâtiments (haches, charrue, pics, maçonnerie, brouette, lames, armures, flèches, ingénierie de siège, meurtrières), débloquées par les âges.
+- **Murs** : palissades, murs de pierre et portes. Un mur se trace en touchant son début puis sa fin ; les villageois enchaînent les segments. L'ennemi doit ouvrir une brèche ; la porte ne laisse passer que vos unités.
+- **Son** : bruitages synthétisés par le navigateur (récolte, chantier, combat, alerte de raid…), sans fichier audio. Réglage dans le menu.
 - **Marchand itinérant** : il passe régulièrement près du donjon et échange une ressource contre une autre.
 - Douze objectifs guidés, couleur de faction au choix, sauvegarde automatique dans le navigateur. Pendant l'absence, chantiers, âges, formations et expéditions continuent (1 h max).
 
-Pas encore fait : autres joueurs et alliances, recherches et améliorations d'unités, murs, son.
+Pas encore fait : autres joueurs (demande un serveur), musique.
 
 ## Tests
 
-Ouvrir `index.html?test` (en ligne : https://warlike-riseofempire.pages.dev/?test). La page rejoue dix-neuf scénarios en accéléré sur une carte fixe et affiche « N scénarios réussis sur N ». Les scénarios sont dans `tests/scenarios.js`.
+Ouvrir `index.html?test` (en ligne : https://warlike-riseofempire.pages.dev/?test). La page rejoue vingt-quatre scénarios en accéléré sur une carte fixe et affiche « N scénarios réussis sur N ». Les scénarios sont dans `tests/scenarios.js`.
 
 ## Organisation
 
@@ -54,7 +57,7 @@ Ouvrir `index.html?test` (en ligne : https://warlike-riseofempire.pages.dev/?tes
 index.html            la page du jeu
 css/style.css         l'interface
 js/game.js            le jeu (canvas 2D + interface DOM)
-assets/sprites/       39 sprites SVG, assets/manifest.json les décrit
+assets/sprites/       42 sprites SVG, assets/manifest.json les décrit
 tests/scenarios.js    scénarios de non-régression (index.html?test)
 tools/gen_assets.py   générateur des sprites isométriques
 ```
@@ -66,7 +69,7 @@ tools/gen_assets.py   générateur des sprites isométriques
 | Personnages | villageois, bâtisseur, lancier, archer, chevalier, marchand |
 | Ennemis et monde | brigand, brute, camp de brigands, forteresse noire (2 × 2), montagne |
 | Véhicules | charrette à bras et chariot bâché (vues de face et de dos), catapulte, bélier |
-| Bâtiments | donjon (2 × 2), maison, ferme, scierie, carrière, caserne, tour de guet, chantier |
+| Bâtiments | donjon (2 × 2), maison, ferme, scierie, carrière, caserne, tour de guet, chantier, palissade, mur de pierre, porte |
 | Props | sapin, chêne, rocher, filon d'or, buisson à baies, tas de bois, tas de pierre, caisse, tonneau, coffre d'or, puits, feu de camp, bannière, clôture |
 
 - Projection 2:1, tuile de 128 × 64 px, contour 3 px, aplats sans dégradé.

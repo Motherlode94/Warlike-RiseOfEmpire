@@ -1,4 +1,4 @@
-/* Warlike – Rise of Empire · prototype 0.5
+/* Warlike – Rise of Empire · prototype 0.6
  * Stratégie temps réel isométrique pour navigateur, sur PC et sur Android. Rien à installer.
  * Aucune dépendance, aucun build : HTML + canvas 2D + JavaScript. Les sprites viennent de assets/ (tools/gen_assets.py).
  * Principes repris des jeux de stratégie classiques : unités sélectionnées et commandées directement, villageois qui
@@ -35,10 +35,26 @@ const B = {
   carriere:   { name: 'Carrière', size: 1, cost: { wood: 80 }, time: 12, hp: 500, hit: 75, sight: 4, age: 1, drop: ['stone', 'gold'] },
   caserne:    { name: 'Caserne', size: 1, cost: { wood: 150 }, time: 18, hp: 1200, hit: 85, sight: 5, age: 1, train: ['lancier', 'archer', 'catapulte'] },
   tour:       { name: 'Tour de guet', size: 1, cost: { wood: 40, stone: 120 }, time: 16, hp: 1000, hit: 150, sight: 8, age: 2, shoot: [5.5, 10] },
+  palissade:  { name: 'Palissade', size: 1, cost: { wood: 8 }, time: 4, hp: 350, hit: 50, sight: 2, age: 1, wall: 1 },
+  mur:        { name: 'Mur de pierre', size: 1, cost: { stone: 12 }, time: 6, hp: 1400, hit: 60, sight: 2, age: 2, wall: 1 },
+  porte:      { name: 'Porte', size: 1, cost: { stone: 40, wood: 20 }, time: 10, hp: 1200, hit: 70, sight: 3, age: 2, wall: 1, gate: 1 },
   forteresse: { name: 'Forteresse ennemie', size: 2, hp: 2600, hit: 190, shoot: [5, 8] },
   camp:       { name: 'Camp ennemi', size: 1, hp: 700, hit: 80 },
 };
-const BUILD_ORDER = ['maison', 'ferme', 'scierie', 'carriere', 'caserne', 'tour'];
+const BUILD_ORDER = ['maison', 'ferme', 'scierie', 'carriere', 'caserne', 'tour', 'palissade', 'mur', 'porte'];
+// recherches : achetées dans un bâtiment, acquises pour toute la partie
+const TECH = {
+  haches:      { name: 'Haches doubles', at: 'scierie', age: 1, cost: { food: 100, gold: 50 }, time: 25, d: 'bois récolté 25 % plus vite' },
+  charrue:     { name: 'Charrue', at: 'ferme', age: 1, cost: { food: 80, wood: 80 }, time: 25, d: 'fermes 30 % plus productives' },
+  pics:        { name: 'Pics d\'acier', at: 'carriere', age: 2, cost: { food: 120, gold: 80 }, time: 30, d: 'pierre et or récoltés 25 % plus vite' },
+  maconnerie:  { name: 'Maçonnerie', at: 'carriere', age: 3, cost: { stone: 200, gold: 100 }, time: 40, d: 'bâtiments et murs 20 % plus solides' },
+  brouette:    { name: 'Brouette', at: 'donjon', age: 2, cost: { food: 150, wood: 100 }, time: 35, d: 'villageois : charge de 15, 10 % plus rapides' },
+  lames:       { name: 'Lames trempées', at: 'caserne', age: 2, cost: { food: 120, gold: 100 }, time: 30, d: 'lanciers et chevalier : +2 dégâts' },
+  cuir:        { name: 'Armures de cuir', at: 'caserne', age: 2, cost: { food: 150, gold: 80 }, time: 30, d: 'soldats : +20 % de points de vie' },
+  empennage:   { name: 'Flèches empennées', at: 'caserne', age: 3, cost: { wood: 150, gold: 120 }, time: 35, d: 'archers : +1 portée, +1 dégât' },
+  ingenierie:  { name: 'Ingénierie de siège', at: 'caserne', age: 4, cost: { wood: 250, gold: 250 }, time: 45, d: 'catapultes : +25 % de dégâts' },
+  meurtrieres: { name: 'Meurtrières', at: 'tour', age: 3, cost: { stone: 150, gold: 100 }, time: 35, d: 'tours et donjon : +50 % de dégâts' },
+};
 // pv, dégâts, portée (tuiles), délai entre deux coups (s), vitesse (tuiles/s), vue (tuiles)
 const U = {
   villageois: { name: 'Villageois', plural: 'villageois', cost: { food: 50 }, time: 10, pop: 1, hp: 35, atk: 3, range: 1, cd: 1.5, speed: 1.3, sight: 4, age: 1 },
@@ -99,7 +115,7 @@ function newState() {
   return { v: 2, seed: (Math.random() * 1e9) | 0, res: { food: 200, wood: 200, stone: 100, gold: 100 },
     b: [{ id: 1, type: 'donjon', x: PC[0], y: PC[1], lvl: 1, hp: B.donjon.hp, left: 0, total: 0, q: [] }], units: null, nid: 2, gone: [], amt: {},
     quest: 0, faction: FACTIONS[0], t: Date.now(), raid: { t: 240, n: 0, rep: 0 }, w: { nodes: {}, marches: [], wins: 0, fort: 0 },
-    hero: { lvl: 1, xp: 0, away: false, down: 0 }, trade: { t: 120 }, foe: null, fog: null, stat: { food: 0, wood: 0, stone: 0, gold: 0, farm: 0, trained: 0 } };
+    hero: { lvl: 1, xp: 0, away: false, down: 0 }, trade: { t: 120 }, foe: null, fog: null, tech: {}, stat: { food: 0, wood: 0, stone: 0, gold: 0, farm: 0, trained: 0 } };
 }
 function snapshot() { // fige les unités et la carte explorée dans l'état sauvegardé
   S.t = Date.now();
@@ -114,7 +130,7 @@ function save() {
 }
 function load() {
   if (TEST) return null;
-  try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); if (s && s.v === 2 && Array.isArray(s.b) && s.b[0].type === 'donjon') return s; } catch (e) { /* ignore */ }
+  try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); if (s && s.v === 2 && Array.isArray(s.b) && s.b[0].type === 'donjon') { s.tech = s.tech || {}; return s; } } catch (e) { /* ignore */ }
   return null;
 }
 
@@ -181,6 +197,14 @@ const stored = (b) => { let n = 0; if (b.store) for (const k in b.store) n += b.
 const heroUnlocked = () => age() >= 2;
 const heroReady = () => heroUnlocked() && !S.hero.away && !(S.hero.down > Date.now());
 const heroBonus = () => 0.2 + 0.05 * (S.hero.lvl - 1);
+const T = (id) => !!S.tech[id];
+const hpOf = (t) => Math.round(U[t].hp * (U[t].army && T('cuir') ? 1.2 : 1));
+const atkOf = (t) => (U[t].atk + ((t === 'lancier' || t === 'chevalier') && T('lames') ? 2 : 0) + (t === 'archer' && T('empennage') ? 1 : 0)) * (t === 'catapulte' && T('ingenierie') ? 1.25 : 1);
+const rangeOf = (t) => U[t].range + (t === 'archer' && T('empennage') ? 1 : 0);
+const bmax = (b) => Math.round(B[b.type].hp * (T('maconnerie') ? 1.2 : 1));
+const carryCap = () => (T('brouette') ? 15 : 10);
+const gatherTime = (res) => 0.8 / ((res === 'wood' && T('haches')) || ((res === 'stone' || res === 'gold') && T('pics')) ? 1.25 : 1);
+const farmRate = () => 0.45 * (T('charrue') ? 1.3 : 1);
 const buildersAt = (b) => units.filter((u) => u.ord.k === 'build' && u.ord.b === b && u.at).length;
 
 function tick(dt, quiet) {
@@ -192,21 +216,30 @@ function tick(dt, quiet) {
         b.left -= dt * n;
         if (b.left <= 0) {
           b.left = 0;
-          if (b.up) { b.up = false; b.lvl++; toast(AGES[b.lvl - 1] + ' atteint'); }
-          else { b.hp = B[b.type].hp; toast(B[b.type].name + ' : construction terminée'); for (const u of units) if (u.ord.k === 'build' && u.ord.b === b) afterBuild(u, b); }
+          if (b.up) { b.up = false; b.lvl++; toast(AGES[b.lvl - 1] + ' atteint'); sfx('win'); }
+          else { b.hp = bmax(b); if (!B[b.type].wall) toast(B[b.type].name + ' : construction terminée'); sfx('done'); for (const u of units) if (u.ord.k === 'build' && u.ord.b === b) afterBuild(u, b); }
           syncCarts(); refresh();
         }
       }
     } else if (b.q.length) {
       b.q[0].left -= dt;
-      if (b.q[0].left <= 0) { const t = b.q.shift().u, p = pickOne(ringOf(b)) || nearFree(b.x, b.y); spawn(t, p[0], p[1]); S.stat.trained++; toast(U[t].name + ' : formation terminée'); refresh(); }
+      if (b.q[0].left <= 0) { const t = b.q.shift().u, p = pickOne(ringOf(b)) || nearFree(b.x, b.y); spawn(t, p[0], p[1]); S.stat.trained++; toast(U[t].name + ' : formation terminée'); sfx('done'); refresh(); }
     }
-    if (done(b) && b.hp < B[b.type].hp && clock - (b.hitT || -99) > 10) b.hp = Math.min(B[b.type].hp, b.hp + 3 * dt);
+    if (b.r && done(b)) { // recherche en cours
+      b.r.left -= dt;
+      if (b.r.left <= 0) {
+        const id = b.r.id; b.r = null; S.tech[id] = true;
+        if (id === 'cuir') for (const u of units) if (U[u.type].army) u.hp = Math.round(u.hp * 1.2);
+        if (id === 'maconnerie') for (const x of S.b) if (done(x)) x.hp = Math.round(x.hp * 1.2);
+        toast('Recherche terminée : ' + TECH[id].name); sfx('done'); refresh();
+      }
+    }
+    if (done(b) && b.hp < bmax(b) && clock - (b.hitT || -99) > 10) b.hp = Math.min(bmax(b), b.hp + 3 * dt);
   }
   tickMarches(dt, quiet);
   if (!quiet) { regrow(dt); syncHero(); }
   const q = QUESTS[S.quest];
-  if (q && q.ok()) { S.res.gold += q.gold; S.quest++; toast('Objectif atteint · +' + q.gold + ' or'); showQuest(); }
+  if (q && q.ok()) { S.res.gold += q.gold; S.quest++; toast('Objectif atteint · +' + q.gold + ' or'); sfx('coin'); showQuest(); }
 }
 let regrowT = 0;
 function regrow(dt) { // les arbres coupés repoussent lentement, loin des bâtiments
@@ -217,6 +250,56 @@ function regrow(dt) { // les arbres coupés repoussent lentement, loin des bâti
   S.gone.splice(S.gone.indexOf(k), 1);
   const p = { kind: 'prop', type: 'sapin', x, y, amt: NODE.sapin[1] };
   props.push(p); occ.set(k, p); repath();
+}
+
+// ------------------------------------------------------------------ son : bruitages synthétisés, aucun fichier audio
+let AC = null, muted = false;
+try { muted = localStorage.getItem('warlike-roe-mute') === '1'; } catch (e) { /* stockage indisponible */ }
+const sndLast = {}, sndCount = {};
+function audioOn() { // les navigateurs n'autorisent le son qu'après un premier geste
+  if (AC || TEST) return;
+  try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { AC = null; }
+}
+window.addEventListener('pointerdown', () => { audioOn(); if (AC && AC.state === 'suspended') AC.resume(); }, true);
+function tone(f0, f1, dur, type, vol, delay = 0) {
+  const t = AC.currentTime + delay, o = AC.createOscillator(), g = AC.createGain();
+  o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+let noiseBuf = null;
+function noise(dur, vol, freq, delay = 0) {
+  if (!noiseBuf) { noiseBuf = AC.createBuffer(1, AC.sampleRate, AC.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  const t = AC.currentTime + delay, src = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
+  src.buffer = noiseBuf; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 0.9;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  src.connect(f); f.connect(g); g.connect(AC.destination); src.start(t, Math.random() * 0.5, dur + 0.02);
+}
+const SND = {
+  chop: () => { noise(0.06, 0.3, 1700); tone(190, 90, 0.07, 'triangle', 0.18); },
+  mine: () => { tone(1500, 950, 0.05, 'square', 0.06); noise(0.04, 0.18, 4200); },
+  pick: () => noise(0.05, 0.12, 3200),
+  build: () => { tone(230, 140, 0.06, 'square', 0.09); noise(0.03, 0.18, 1100); },
+  arrow: () => noise(0.11, 0.1, 5200),
+  hit: () => { noise(0.07, 0.22, 650); tone(130, 60, 0.08, 'sine', 0.22); },
+  destroy: () => { noise(0.45, 0.35, 260); tone(95, 35, 0.4, 'sine', 0.3); },
+  raid: () => { tone(196, 196, 0.5, 'sawtooth', 0.14); tone(147, 147, 0.8, 'sawtooth', 0.14, 0.5); },
+  done: () => { tone(660, 660, 0.12, 'triangle', 0.14); tone(880, 880, 0.2, 'triangle', 0.14, 0.12); },
+  win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, f, 0.22, 'triangle', 0.15, i * 0.13)),
+  order: () => tone(520, 640, 0.06, 'sine', 0.09),
+  select: () => tone(430, 430, 0.04, 'sine', 0.07),
+  coin: () => { tone(1250, 1250, 0.05, 'square', 0.05); tone(1660, 1660, 0.09, 'square', 0.05, 0.05); },
+};
+function sfx(name, x, y) { // (x, y) en tuiles : un bruit hors de l'écran ne s'entend pas
+  sndCount[name] = (sndCount[name] || 0) + 1;
+  if (!AC || muted || AC.state !== 'running' || document.hidden) return;
+  if (x != null) {
+    if (scene !== 'home') return;
+    const [sx, sy] = toScreen(x, y); if (sx < -80 || sx > vw + 80 || sy < -80 || sy > vh + 80) return;
+  }
+  const now = AC.currentTime; if (now - (sndLast[name] || -1) < 0.07) return;
+  sndLast[name] = now;
+  try { SND[name](); } catch (e) { /* audio indisponible */ }
 }
 
 // ------------------------------------------------------------------ sprites
@@ -327,7 +410,7 @@ function findPath(sx, sy, gx, gy, soft) { // parcours en largeur ; soft : traver
       const nx = x + dx, ny = y + dy, nk = key(nx, ny);
       if (!inMap(nx, ny) || prev[nk] >= 0) continue;
       const o = occ.get(nk);
-      if (o && nk !== goal && !(soft && o.kind === 'prop')) continue;
+      if (o && nk !== goal && !(soft && o.kind === 'prop') && !(!soft && o.type === 'porte' && !o.left)) continue; // les portes laissent passer le joueur
       prev[nk] = k; q.push(nk);
     }
   }
@@ -354,7 +437,23 @@ function walk(o, gx, gy, sp, soft, strict) {
   if (step(o, w[0], w[1], sp)) { if (!o.path.length) return true; o.path.shift(); }
   return false;
 }
-function setDest(a, list, x, y) { // vise la tuile libre la plus proche de la liste, sinon près de (x, y)
+function flood(o, soft) { // tuiles atteignables depuis o (mêmes règles que findPath)
+  const ok = new Uint8Array(N * N), q = [key(Math.max(0, Math.min(N - 1, Math.round(o.x))), Math.max(0, Math.min(N - 1, Math.round(o.y))))];
+  ok[q[0]] = 1;
+  for (let h = 0; h < q.length; h++) {
+    const x = (q[h] / N) | 0, y = q[h] % N;
+    for (const [dx, dy] of DIRS) {
+      const nx = x + dx, ny = y + dy, nk = key(nx, ny);
+      if (!inMap(nx, ny) || ok[nk]) continue;
+      const b = occ.get(nk);
+      if (b && !(soft && b.kind === 'prop') && !(!soft && b.type === 'porte' && !b.left)) continue;
+      ok[nk] = 1; q.push(nk);
+    }
+  }
+  return ok;
+}
+function setDest(a, list, x, y) { // vise la tuile libre la plus proche de la liste (accessible, pour une unité du joueur), sinon près de (x, y)
+  if (a.hard && list.length > 1) { const ok = flood(a, false), r = list.filter((c) => ok[key(c[0], c[1])]); if (r.length) list = r; }
   let best = null, bd = 1e9;
   for (const c of list) { const d = Math.abs(c[0] - a.x) + Math.abs(c[1] - a.y); if (d < bd) { bd = d; best = c; } }
   if (!best) best = nearFree(x, y);
@@ -363,7 +462,10 @@ function setDest(a, list, x, y) { // vise la tuile libre la plus proche de la li
 function arrive(a, sp) { // marche vers la destination ; true une fois sur place
   if (a.at) return true;
   let r = walk(a, a.gx, a.gy, sp, !!a.soft, true);
-  if (r === null) r = step(a, a.gx, a.gy, sp); // aucun chemin dégagé : coupe tout droit
+  if (r === null) { // aucun chemin : une unité du joueur renonce (murs, forêt fermée), les autres coupent tout droit
+    if (a.hard) { a.blocked = true; return false; }
+    r = step(a, a.gx, a.gy, sp);
+  }
   if (r) a.at = true;
   return a.at;
 }
@@ -374,7 +476,8 @@ function reach(a, t, sp) { // va se placer au pied d'un bâtiment ou d'une resso
 function repath() { // après une construction, une destruction ou une récolte : tout le monde recalcule
   for (const o of units.concat(carts, foes, trader ? [trader] : [])) {
     o.path = undefined; o.gk = -1; o.dt = null; o.at = false;
-    if (!o.soft && !isFree(Math.round(o.x), Math.round(o.y))) [o.x, o.y] = nearFree(Math.round(o.x), Math.round(o.y));
+    const here = occ.get(key(Math.round(o.x), Math.round(o.y)));
+    if (!o.soft && here && !(here.type === 'porte' && !here.left) && inMap(Math.round(o.x), Math.round(o.y))) [o.x, o.y] = nearFree(Math.round(o.x), Math.round(o.y));
   }
   for (const c of carts) aimCart(c);
   if (trader) aimTrader();
@@ -382,7 +485,7 @@ function repath() { // après une construction, une destruction ou une récolte 
 
 // ------------------------------------------------------------------ unités du joueur
 function spawn(type, x, y) {
-  const u = { id: uid++, type, x, y, hp: U[type].hp, cd: 0, ord: { k: 'idle' }, ph: Math.random() * 6, flip: false, dir: 0,
+  const u = { id: uid++, type, x, y, hp: hpOf(type), hard: true, cd: 0, ord: { k: 'idle' }, ph: Math.random() * 6, flip: false, dir: 0,
     ox: (Math.random() - 0.5) * 0.5, oy: (Math.random() - 0.5) * 0.5 };
   units.push(u);
   return u;
@@ -407,8 +510,10 @@ function nearestNode(o, res, max) { return nearestOf(props.filter((p) => NODE[p.
 const farmers = (b) => units.filter((u) => u.ord.k === 'farm' && u.ord.b === b).length;
 const orderGather = (u, p) => { u.ord = { k: 'gather', p, res: NODE[p.type][0], px: p.x, py: p.y }; u.dt = null; };
 function orderFarm(u, b) { if (farmers(b) >= B.ferme.farm) return false; u.ord = { k: 'farm', b }; u.dt = null; return true; }
-function afterBuild(u, b) { // une fois le chantier fini, le villageois enchaîne sur le travail logique
+function afterBuild(u, b) { // une fois le chantier fini, le villageois enchaîne : chantier voisin sans personne, sinon le travail logique
   u.dt = null; u.ord = { k: 'idle' };
+  const next = nearestOf(S.b.filter((x) => x.left > 0 && !x.up && !units.some((v) => v.ord.k === 'build' && v.ord.b === x)).map((x) => ({ x: x.x, y: x.y, b: x })), u, 8);
+  if (next) { u.ord = { k: 'build', b: next.b }; return; }
   if (!S.b.includes(b)) return;
   if (b.type === 'ferme') orderFarm(u, b);
   else if (B[b.type].drop && b.type !== 'donjon') { const p = nearestNode(u, B[b.type].drop[0], 7); if (p) orderGather(u, p); }
@@ -420,19 +525,29 @@ function deposit(u, b) {
 }
 function hit(a, t) { // a frappe t (unité ou bâtiment)
   const d = U[a.type], isB = !!t.type && !!B[t.type];
-  let dmg = d.atk;
+  let dmg = atkOf(a.type);
   if (isB) dmg *= d.siege ? 1 : d.range > 1.5 ? 0.3 : 0.5; else if (d.siege) dmg *= 0.3;
   if (a.type === 'chevalier') dmg *= 1 + heroBonus();
-  if (d.range > 1.5) { const c = isB ? bc(t) : t; shots.push({ x0: a.x, y0: a.y, z0: 26, x1: c.x, y1: c.y, t: 0 }); }
+  if (d.range > 1.5) { const c = isB ? bc(t) : t; shots.push({ x0: a.x, y0: a.y, z0: 26, x1: c.x, y1: c.y, t: 0 }); sfx(d.siege ? 'destroy' : 'arrow', a.x, a.y); }
+  else sfx('hit', a.x, a.y);
   t.hp -= dmg; t.hitT = clock; if (!isB) t.by = a;
 }
 function actUnit(u, dt) {
-  const d = U[u.type], o = u.ord, sp = d.speed * dt;
+  const d = U[u.type], o = u.ord, sp = d.speed * dt * (u.type === 'villageois' && T('brouette') ? 1.1 : 1);
   u.cd -= dt;
+  if (u.blocked) { // la destination est inaccessible
+    u.blocked = false; u.dt = null;
+    if (o.k === 'gather' && !o.drop) { // essaie une autre ressource du même type à côté
+      o.skip = (o.skip || []).concat([o.p]);
+      const np = nearestOf(props.filter((p) => NODE[p.type] && NODE[p.type][0] === o.res && !o.skip.includes(p)), { x: o.px, y: o.py }, 6);
+      if (np && o.skip.length < 6) { o.p = np; return; }
+    }
+    u.ord = { k: 'idle' }; return;
+  }
   if (o.k === 'move') { if (walk(u, o.x, o.y, sp, false, true) !== false) u.ord = { k: 'idle' }; return; }
   if (o.k === 'build') {
     if (!S.b.includes(o.b) || !(o.b.left > 0) || o.b.up) return afterBuild(u, o.b);
-    if (reach(u, o.b, sp)) u.ph += dt * 10;
+    if (reach(u, o.b, sp)) { u.ph += dt * 10; u.snd = (u.snd || 0) + dt; if (u.snd > 0.55) { u.snd = 0; sfx('build', u.x, u.y); } }
     return;
   }
   if (o.k === 'farm') {
@@ -440,7 +555,7 @@ function actUnit(u, dt) {
     if (!done(o.b) || !reach(u, o.b, sp)) return;
     u.ph += dt * 8;
     const b = o.b; if (!b.store) b.store = {};
-    if ((b.store.food || 0) < storeCap()) { b.store.food = (b.store.food || 0) + 0.45 * dt; S.stat.farm += 0.45 * dt; S.stat.food += 0.45 * dt; }
+    if ((b.store.food || 0) < storeCap()) { const n = farmRate() * dt; b.store.food = (b.store.food || 0) + n; S.stat.farm += n; S.stat.food += n; }
     return;
   }
   if (o.k === 'gather') {
@@ -458,13 +573,13 @@ function actUnit(u, dt) {
     }
     if (!reach(u, o.p, sp)) return;
     u.ph += dt * 10; o.w = (o.w || 0) + dt;
-    if (o.w >= 0.8) {
-      o.w = 0;
+    if (o.w >= gatherTime(o.res)) {
+      o.w = 0; sfx(o.res === 'wood' ? 'chop' : o.res === 'food' ? 'pick' : 'mine', u.x, u.y);
       if (!u.carry || u.carry.res !== o.res) u.carry = { res: o.res, n: 0 };
       u.carry.n++; o.p.amt--; S.amt[key(o.p.x, o.p.y)] = o.p.amt;
       const empty = o.p.amt <= 0;
       if (empty) removeProp(o.p);
-      if (u.carry.n >= 10 || empty) { o.drop = nearestDrop(u, o.res); u.dt = null; if (!o.drop) u.ord = { k: 'idle' }; }
+      if (u.carry.n >= carryCap() || empty) { o.drop = nearestDrop(u, o.res); u.dt = null; if (!o.drop) u.ord = { k: 'idle' }; }
     }
     return;
   }
@@ -478,16 +593,16 @@ function actUnit(u, dt) {
       if (g) { u.ord = { k: 'attack', t: g, then: t }; u.dt = null; return; }
     }
     const c = isB ? bc(t) : t, gap = dist(u, c) - (isB ? B[t.type].size * 0.5 : 0);
-    if (gap <= d.range + 0.1) { if (u.cd <= 0) { u.cd = d.cd; hit(u, t); } }
+    if (gap <= rangeOf(u.type) + 0.1) { if (u.cd <= 0) { u.cd = d.cd; hit(u, t); } }
     else if (isB && d.range < 1.5) reach(u, t, sp);
-    else walk(u, c.x, c.y, sp, false);
+    else if (walk(u, c.x, c.y, sp, false, true) === null && o.auto) u.ord = { k: 'idle' }; // cible derrière un mur sans porte
     return;
   }
   // inactif : les soldats engagent d'eux-mêmes les ennemis en vue, les blessés récupèrent
   if (d.army) {
     const t = nearestOf(foes.filter(seen), u, d.sight);
     if (t) { u.ord = { k: 'attack', t, auto: true }; u.dt = null; }
-    else if (u.hp < d.hp) u.hp = Math.min(d.hp, u.hp + 1.5 * dt);
+    else if (u.hp < hpOf(u.type)) u.hp = Math.min(hpOf(u.type), u.hp + 1.5 * dt);
   }
 }
 // ordres donnés par le joueur à la sélection
@@ -600,7 +715,7 @@ function tickFoe(dt) {
 function startRaid() {
   const n = ++S.raid.n, cnt = Math.min(2 + n, 14), brutes = Math.min(Math.floor(n / 3), 4), ring = freeAround(EC[0], EC[1], 2, 1, 2);
   for (let i = 0; i < cnt + brutes; i++) { const p = pickOne(ring) || nearFree(EC[0] - 1, EC[1] - 1); addFoe(i < cnt ? 'brigand' : 'brute', p[0], p[1], 'raid'); }
-  raidOn = true; raidLoot = 0;
+  raidOn = true; raidLoot = 0; sfx('raid');
   toast('Raid ! ' + (cnt + brutes) + ' ennemis marchent sur le royaume');
 }
 function endRaid() {
@@ -612,18 +727,20 @@ function endRaid() {
 function destroyB(b) { // un bâtiment du joueur tombe
   if (b.type === 'donjon') { // le donjon ne tombe pas : il est mis à sac, puis les pillards repartent
     for (const k of RES) { const l = S.res[k] * 0.25; S.res[k] -= l; raidLoot += l; }
-    b.hp = B.donjon.hp * 0.5;
+    b.hp = bmax(b) * 0.5; sfx('destroy');
     for (const f of foes) if (f.mode === 'raid') f.mode = 'flee';
     toast('Le donjon a été mis à sac'); return;
   }
   mark(b, null); S.b.splice(S.b.indexOf(b), 1);
   if (sel === b) select(null);
-  toast('Bâtiment perdu : ' + B[b.type].name.toLowerCase());
+  toast((B[b.type].wall ? 'Brèche dans les défenses : ' : 'Bâtiment perdu : ') + B[b.type].name.toLowerCase());
+  sfx('destroy', b.x, b.y);
   syncCarts(); repath();
 }
 function destroyFoeB(b) {
   mark(b, null); S.foe.b.splice(S.foe.b.indexOf(b), 1);
   if (sel === b) select(null);
+  sfx('destroy', b.x, b.y);
   if (b.type === 'camp') { S.res.gold += 60; toast('Camp ennemi détruit · +60 or'); repath(); return; }
   for (const c of S.foe.b.slice()) { mark(c, null); } // la forteresse tombe : toute la base s'effondre
   S.foe.b = []; foes = []; raidOn = false;
@@ -631,6 +748,18 @@ function destroyFoeB(b) {
   for (const k of RES) S.res[k] += 400;
   repath(); save();
   victory();
+}
+function pickTarget(f) { // bâtiment du joueur le plus proche qu'on peut atteindre ; à défaut, le mur à abattre pour passer
+  const ok = flood(f, true);
+  let best = null, bd = 1e9, wall = null, wd = 1e9;
+  for (const b of S.b) {
+    const n = B[b.type].size; let open = false;
+    for (let i = -1; i <= n && !open; i++) for (let j = -1; j <= n && !open; j++) if ((i < 0 || i >= n || j < 0 || j >= n) && inMap(b.x + i, b.y + j) && ok[key(b.x + i, b.y + j)]) open = true;
+    if (!open) continue;
+    const dd = dist(f, bc(b));
+    if (B[b.type].wall) { if (dd < wd) { wd = dd; wall = b; } } else if (dd < bd) { bd = dd; best = b; }
+  }
+  return best || wall;
 }
 function actFoe(f, dt) {
   const d = U[f.type], sp = d.speed * dt, fc = { x: EC[0] + 0.5, y: EC[1] + 0.5 };
@@ -640,10 +769,9 @@ function actFoe(f, dt) {
   if (f.by && units.includes(f.by)) t = t || f.by; // riposte à celui qui l'attaque de loin
   if (!t && f.mode === 'guard') t = nearestOf(units, fc, 6.5); // la garnison défend sa base
   if (t) {
-    f.dt = null;
-    if (dist(f, t) <= d.range + 0.1) { if (f.cd <= 0) { f.cd = d.cd; t.hp -= d.atk; t.hitT = clock; t.by = f; } }
-    else walk(f, t.x, t.y, sp, true);
-    return;
+    if (dist(f, t) <= d.range + 0.1) { f.dt = null; if (f.cd <= 0) { f.cd = d.cd; t.hp -= d.atk; t.hitT = clock; t.by = f; sfx('hit', f.x, f.y); } return; }
+    if (walk(f, t.x, t.y, sp, true, true) !== null) { f.dt = null; return; }
+    // cible à l'abri derrière un mur : on s'en prend aux bâtiments
   }
   if (f.mode === 'guard') { if (dist(f, { x: f.hx, y: f.hy }) > 0.3) walk(f, f.hx, f.hy, sp, true); return; }
   const prey = nearestOf(carts.filter((c) => c.cargo), f, 4); // raid : convoi chargé, puis bâtiment le plus proche
@@ -653,10 +781,10 @@ function actFoe(f, dt) {
     else { for (const k in prey.cargo) raidLoot += prey.cargo[k]; prey.cargo = null; prey.leg = 0; aimCart(prey); toast('Un convoi a été pillé'); }
     return;
   }
-  if (!f.tb || !S.b.includes(f.tb)) { let bd = 1e9; f.tb = null; for (const b of S.b) { const dd = dist(f, bc(b)); if (dd < bd) { bd = dd; f.tb = b; } } f.dt = null; }
+  if (!f.tb || !S.b.includes(f.tb)) { f.tb = pickTarget(f); f.dt = null; }
   if (!f.tb) return;
   if (dist(f, bc(f.tb)) - B[f.tb.type].size * 0.5 <= d.range + 0.1 || reach(f, f.tb, sp)) {
-    if (f.cd <= 0) { f.cd = d.cd; f.tb.hp -= d.atk; f.tb.hitT = clock; if (f.tb.hp <= 0) destroyB(f.tb); }
+    if (f.cd <= 0) { f.cd = d.cd; f.tb.hp -= d.atk; f.tb.hitT = clock; sfx('hit', f.x, f.y); if (f.tb.hp <= 0) destroyB(f.tb); }
   }
 }
 function fight(dt) { // tirs des bâtiments, morts
@@ -664,9 +792,10 @@ function fight(dt) { // tirs des bâtiments, morts
   shots = shots.filter((s) => s.t < 0.22);
   const fire = (b, targets, max) => {
     const sh = B[b.type].shoot; if (!sh || (max ? false : !done(b))) return;
+    const mul = !max && T('meurtrieres') ? 1.5 : 1;
     b.cd = (b.cd || 0) - dt; if (b.cd > 0) return;
     const c = bc(b), t = nearestOf(targets, c, sh[0]);
-    if (t) { b.cd = 1.3; t.hp -= sh[1]; t.hitT = clock; shots.push({ x0: c.x, y0: c.y, z0: B[b.type].hit * 0.75, x1: t.x, y1: t.y, t: 0 }); }
+    if (t) { b.cd = 1.3; t.hp -= sh[1] * mul; t.hitT = clock; sfx('arrow', c.x, c.y); shots.push({ x0: c.x, y0: c.y, z0: B[b.type].hit * 0.75, x1: t.x, y1: t.y, t: 0 }); }
   };
   if (foes.length) for (const b of S.b) fire(b, foes);
   for (const b of S.foe.b) fire(b, units, true);
@@ -676,6 +805,7 @@ function fight(dt) { // tirs des bâtiments, morts
   for (const b of S.foe.b.slice()) if (b.hp <= 0) destroyFoeB(b);
 }
 function victory() {
+  sfx('win');
   $('#report h2').textContent = 'Forteresse ennemie détruite'; $('#report h2').className = 'win';
   $('#reportBody').innerHTML = '<p>La civilisation voisine est vaincue. Vous récupérez 400 de chaque ressource.</p><p class="muted">Le royaume continue : dans un quart d\'heure, un ennemi plus fort viendra s\'installer sur ces ruines.</p>';
   const d = $('#report'); if (!d.open) { if (d.showModal) d.showModal(); else d.setAttribute('open', ''); }
@@ -860,11 +990,11 @@ function draw() {
     const [wx, wy, n] = sel.kind === 'prop' || sel.kind === 'trader' ? [(sel.x - sel.y) * HW, (sel.x + sel.y) * HH, 1] : bCenter(sel);
     diamond(wx, wy, n); ctx.fillStyle = sel.kind === 'fb' ? 'rgba(255,110,90,.3)' : 'rgba(232,185,58,.28)'; ctx.fill(); ctx.strokeStyle = sel.kind === 'fb' ? '#ff8a73' : '#e8b93a'; ctx.lineWidth = 3; ctx.stroke();
   }
-  if (placing) {
-    const n = B[placing.type].size, cx = placing.x + (n - 1) / 2, cy = placing.y + (n - 1) / 2;
+  if (placing) for (const [gx, gy, good] of ghostTiles()) {
+    const n = B[placing.type].size, cx = gx + (n - 1) / 2, cy = gy + (n - 1) / 2;
     diamond((cx - cy) * HW, (cx + cy) * HH, n);
-    ctx.fillStyle = placing.ok ? 'rgba(127,210,106,.45)' : 'rgba(255,110,90,.5)'; ctx.fill();
-    ctx.strokeStyle = placing.ok ? '#d8ffd0' : '#ffd0c8'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.fillStyle = good ? 'rgba(127,210,106,.45)' : 'rgba(255,110,90,.5)'; ctx.fill();
+    ctx.strokeStyle = good ? '#d8ffd0' : '#ffd0c8'; ctx.lineWidth = 3; ctx.stroke();
   }
   for (const p of pings) { // repère d'ordre
     const [wx, wy] = tw(p.x, p.y), k = p.t / 0.6;
@@ -879,7 +1009,7 @@ function draw() {
   for (const a of carts) { const [wx, wy] = tw(a.x, a.y); if (vis(wx, wy)) list.push([a.x + a.y, 7, a, wx, wy]); }
   for (const f of foes) { if (!seen(f)) continue; const [wx, wy] = tw(f.x, f.y); list.push([f.x + f.y, 4, f, wx, wy]); }
   if (trader) { const [wx, wy] = tw(trader.x, trader.y); list.push([trader.x + trader.y, 5, trader, wx, wy]); }
-  if (placing) { const n = B[placing.type].size, cx = placing.x + (n - 1) / 2, cy = placing.y + (n - 1) / 2; list.push([placing.x + placing.y + n - 1 + 0.01, 3, placing, (cx - cy) * HW, (cx + cy) * HH]); }
+  if (placing) for (const [gx, gy, good] of ghostTiles()) { if (!good) continue; const n = B[placing.type].size, cx = gx + (n - 1) / 2, cy = gy + (n - 1) / 2; list.push([gx + gy + n - 1 + 0.01, 3, placing, (cx - cy) * HW, (cx + cy) * HH]); }
   list.sort((a, b) => a[0] - b[0]);
 
   for (const [, kind, o, wx, wy] of list) {
@@ -887,7 +1017,7 @@ function draw() {
     else if (kind === 5) { blit('marchand', wx, wy - (o.state !== 'stay' ? Math.abs(Math.sin(o.ph || 0)) * 3 : 0), 1.15, o.flip); if (o.state === 'stay') badge(wx, wy - 92, 'Marchand'); }
     else if (kind === 7) blit(o.dir >= 2 ? o.type + '_dos' : o.type, wx, wy, 1, o.dir % 2 === 1);
     else if (kind === 2 || kind === 4) {
-      const k = o.type === 'brute' ? 1.25 : 1, max = U[o.type].hp, mine = kind === 2, picked = mine && selU.includes(o);
+      const k = o.type === 'brute' ? 1.25 : 1, mine = kind === 2, max = mine ? hpOf(o.type) : U[o.type].hp, picked = mine && selU.includes(o);
       if (picked) { ctx.beginPath(); ctx.ellipse(wx, wy, 22, 11, 0, 0, 7); ctx.lineWidth = 3; ctx.strokeStyle = '#f3ead2'; ctx.stroke(); }
       if (o.type === 'catapulte') blit('catapulte', wx, wy, 1, o.flip);
       else blit(o.type, wx, wy - (clock - (o.mv || -9) < 0.2 || (mine && o.at && o.ord.k !== 'idle') ? Math.abs(Math.sin(o.ph || 0)) * 3 : 0), k, o.flip);
@@ -896,8 +1026,9 @@ function draw() {
     }
     else if (kind === 3) { ctx.globalAlpha = 0.75; blit(o.type, wx, wy); ctx.globalAlpha = 1; }
     else {
-      const d = B[o.type], building = kind === 1 && o.left > 0 && !o.up, max = kind === 6 ? o.max : d.hp;
+      const d = B[o.type], building = kind === 1 && o.left > 0 && !o.up, max = kind === 6 ? o.max : bmax(o);
       blit(building ? 'chantier' : o.type, wx, wy, building ? d.size : 1);
+      if (kind === 1 && o.r && !o.left) bar(wx, wy - d.hit - 18, 56, 1 - o.r.left / o.r.total, '#c9a2ff', 6);
       if (kind === 1 && o.left > 0) bar(wx, wy - (building ? 70 * d.size : d.hit) - 6, 70 * d.size, 1 - o.left / (o.total || 1), '#e8b93a');
       else if (o.hp < max - 1) bar(wx, wy - d.hit - 6, 60 * d.size, o.hp / max, kind === 6 ? '#ff6e5a' : '#7fd26a', 6);
       if (kind === 1 && o.q.length && !o.left) bar(wx, wy - d.hit - 18, 56, 1 - o.q[0].left / U[o.q[0].u].time, '#8fc7ff', 6);
@@ -1054,7 +1185,7 @@ function selectBox(r) {
   if (!inb.length) return;
   sel = null; selU = inb; refresh();
 }
-function ping(x, y, col) { pings.push({ x, y, t: 0, col }); }
+function ping(x, y, col) { pings.push({ x, y, t: 0, col }); sfx('order'); }
 // donne un ordre à la sélection selon ce qui est visé ; renvoie false s'il n'y a rien à ordonner ici
 function order(px, py, force) {
   const t = toTile(px, py), vil = selU.filter((u) => u.type === 'villageois'), army = selU.filter((u) => u.type !== 'villageois');
@@ -1101,7 +1232,7 @@ function tap(px, py, mouse) {
   if (u) { // toucher une unité la sélectionne ; deux fois de suite : toutes celles du même type à l'écran
     const now = performance.now(), twice = now - lastTap.t < 400 && lastTap.type === u.type;
     lastTap = { t: now, type: u.type };
-    sel = null;
+    sel = null; sfx('select');
     selU = twice ? units.filter((x) => { if (x.type !== u.type) return false; const [sx, sy] = toScreen(x.x, x.y); return sx > 0 && sx < vw && sy > 0 && sy < vh; }) : [u];
     return refresh();
   }
@@ -1158,43 +1289,75 @@ function showQuest() {
     : '<b>Empire établi</b> · continuez à développer votre royaume';
 }
 
+function ghostTiles() { // tuiles du fantôme : une seule, ou la ligne d'un mur
+  if (!placing) return [];
+  if (placing.tiles) return placing.tiles.map(([x, y]) => [x, y, free(placing.type, x, y) && explored[key(x, y)] === 1]);
+  return placing.a ? [[placing.x, placing.y, placing.ok]] : [];
+}
+function lineTiles(a, b) { // segment de tuiles sans trou en diagonale
+  const out = [[a[0], a[1]]]; let [x, y] = a;
+  const dx = Math.abs(b[0] - x), dy = Math.abs(b[1] - y), sx = b[0] > x ? 1 : -1, sy = b[1] > y ? 1 : -1; let e = dx - dy;
+  while ((x !== b[0] || y !== b[1]) && out.length < 60) { if (e > 0) { x += sx; e -= dy; } else { y += sy; e += dx; } out.push([x, y]); }
+  return out;
+}
 function startPlacing(type) {
   const d = B[type];
   if (d.age > age()) { toast('Disponible à l\'' + AGES[d.age - 1]); return; }
   if (!afford(d.cost)) { toast('Ressources insuffisantes'); return; }
   if (!units.some((u) => u.type === 'villageois')) { toast('Il faut un villageois pour construire'); return; }
   sel = null; refresh();
+  placing = { type, x: 0, y: 0, ok: false, a: null, tiles: null };
+  $('#place').hidden = false;
+  document.querySelectorAll('.bbtn').forEach((el) => el.classList.toggle('sel', el.dataset.type === type));
+  if (d.wall && !d.gate) { // mur : on désigne le début puis la fin
+    const m = $('#placeMsg'); m.textContent = 'Touchez le début du mur, puis sa fin'; m.classList.remove('bad'); $('#placeOk').disabled = true;
+    return;
+  }
   const c = toTile(vw / 2, vh / 2 - 40);
-  placing = { type, x: 0, y: 0, ok: false };
   let best = null;
   for (let r = 0; r < 8 && !best; r++) for (let i = -r; i <= r && !best; i++) for (let j = -r; j <= r && !best; j++) if (free(type, c.i + i, c.j + j) && explored[key(c.i + i, c.j + j)]) best = [c.i + i, c.j + j];
   setGhost(best ? best[0] : c.i, best ? best[1] : c.j);
-  $('#place').hidden = false;
-  document.querySelectorAll('.bbtn').forEach((el) => el.classList.toggle('sel', el.dataset.type === type));
 }
 function setGhost(i, j) {
-  placing.x = Math.max(0, Math.min(N - 1, i)); placing.y = Math.max(0, Math.min(N - 1, j));
-  placing.ok = free(placing.type, placing.x, placing.y) && explored[key(placing.x, placing.y)] === 1;
-  const m = $('#placeMsg'); m.textContent = placing.ok ? B[placing.type].name + ' · touchez une autre tuile pour déplacer' : explored[key(placing.x, placing.y)] ? 'Emplacement occupé' : 'Zone inexplorée';
+  const d = B[placing.type], m = $('#placeMsg');
+  i = Math.max(0, Math.min(N - 1, i)); j = Math.max(0, Math.min(N - 1, j));
+  if (d.wall && !d.gate) {
+    if (!placing.a) placing.a = [i, j];
+    placing.tiles = lineTiles(placing.a, [i, j]);
+    const good = ghostTiles().filter((t) => t[2]).length, cost = {};
+    for (const k in d.cost) cost[k] = d.cost[k] * good;
+    placing.ok = good > 0 && afford(cost);
+    m.innerHTML = good ? good + ' segment' + (good > 1 ? 's' : '') + ' · ' + costHTML(cost) + (placing.tiles.length < 2 ? ' · touchez la fin du mur' : '') : 'Emplacement occupé';
+    m.classList.toggle('bad', !placing.ok); $('#placeOk').disabled = !placing.ok;
+    return;
+  }
+  placing.a = [i, j]; placing.x = i; placing.y = j;
+  placing.ok = free(placing.type, i, j) && explored[key(i, j)] === 1;
+  m.textContent = placing.ok ? d.name + ' · touchez une autre tuile pour déplacer' : explored[key(i, j)] ? 'Emplacement occupé' : 'Zone inexplorée';
   m.classList.toggle('bad', !placing.ok); $('#placeOk').disabled = !placing.ok;
 }
 function stopPlacing() { placing = null; $('#place').hidden = true; document.querySelectorAll('.bbtn').forEach((el) => el.classList.remove('sel')); }
 $('#placeCancel').addEventListener('click', stopPlacing);
 function placeBuilding(type, x, y, nobody) { // crée le chantier et y envoie les villageois sélectionnés, sinon le plus proche disponible
-  const d = B[type], b = { id: S.nid++, type, x, y, lvl: 1, hp: d.hp * 0.25, left: d.time, total: d.time, q: [] };
+  const d = B[type], b = { id: S.nid++, type, x, y, lvl: 1, hp: Math.round(d.hp * 0.25), left: d.time, total: d.time, q: [] };
   S.b.push(b); mark(b, b); repath();
   let who = nobody ? [] : selU.filter((u) => u.type === 'villageois');
   if (!who.length && !nobody) { const v = units.filter((u) => u.type === 'villageois'), idle = v.filter((u) => u.ord.k === 'idle'), one = nearestOf(idle.length ? idle : v, b, 1e9); if (one) who = [one]; }
   orderBuild(who, b);
   return b;
 }
-$('#placeOk').addEventListener('click', () => {
+function confirmPlacing() {
   if (!placing || !placing.ok) return;
-  const d = B[placing.type];
-  if (!afford(d.cost)) { toast('Ressources insuffisantes'); return; }
-  pay(d.cost); placeBuilding(placing.type, placing.x, placing.y);
-  stopPlacing(); hud(); save();
-});
+  const d = B[placing.type], tiles = ghostTiles().filter((t) => t[2]);
+  let first = null;
+  for (const [x, y] of tiles) {
+    if (!afford(d.cost) || !free(placing.type, x, y)) continue;
+    pay(d.cost);
+    if (!first) first = placeBuilding(placing.type, x, y); else placeBuilding(placing.type, x, y, true); // les suivants sont enchaînés par afterBuild
+  }
+  sfx('order'); stopPlacing(); hud(); save();
+}
+$('#placeOk').addEventListener('click', confirmPlacing);
 
 function select(o) {
   sel = o; confirmDemolish = 0;
@@ -1207,7 +1370,7 @@ function unitsPanel() { // bandeau étroit : il ne doit pas cacher la carte, c'e
   const by = {}; for (const u of selU) by[u.type] = (by[u.type] || 0) + 1;
   const names = Object.keys(by).map((k) => by[k] + ' ' + (by[k] > 1 ? U[k].plural : U[k].name.toLowerCase())).join(', ');
   const one = selU.length === 1 ? selU[0] : null;
-  return '<div class="slim"><div><b>' + (one ? U[one.type].name : names) + '</b><small id="pstat">' + (one ? Math.ceil(one.hp) + '/' + U[one.type].hp + ' PV · ' + ORD[one.ord.k] : 'visez la carte pour donner un ordre') + '</small></div>' +
+  return '<div class="slim"><div><b>' + (one ? U[one.type].name : names) + '</b><small id="pstat">' + (one ? Math.ceil(one.hp) + '/' + hpOf(one.type) + ' PV · ' + ORD[one.ord.k] : 'visez la carte pour donner un ordre') + '</small></div>' +
     '<button class="btn" data-act="stop">Arrêter</button></div>';
 }
 function nodePanel(n) {
@@ -1262,13 +1425,20 @@ function refresh() {
     else if (d.drop) h += 'Dépôt de ' + d.drop.map((k) => RES_NAME[k]).join(' et de ') + ' : les villageois y déposent leur récolte. En réserve : ' + Math.floor(stored(b)) + ', livré au donjon par charrette.';
     else if (d.pop) h += 'Population +' + d.pop + '.';
     else if (d.train) h += 'Forme les troupes.';
+    else if (d.gate) h += 'Vos unités la franchissent, pas l\'ennemi. ' + Math.ceil(b.hp) + '/' + bmax(b) + ' PV.';
+    else if (d.wall) h += 'Bloque le passage : l\'ennemi doit l\'abattre. ' + Math.ceil(b.hp) + '/' + bmax(b) + ' PV.';
     else h += 'Tire des flèches sur les ennemis à portée.';
+    if (!busy && b.r) h += ' <span id="pstat">Recherche : ' + TECH[b.r.id].name + ', ' + Math.ceil(b.r.left) + ' s</span>.';
     if (!busy && b.q.length) h += ' File : ' + b.q.map((q) => U[q.u].name.toLowerCase()).join(', ') + '.';
     h += '</p><div class="acts">';
     if (!busy) {
       if (d.train) for (const u of d.train) {
         const lock = U[u].age > age();
         h += '<button class="btn" data-act="train" data-u="' + u + '" data-cost=\'' + JSON.stringify(U[u].cost) + '\'' + (lock ? ' data-lock="1" disabled' : '') + '>' + U[u].name + (lock ? '<small>' + AGES[U[u].age - 1] + '</small>' : costHTML(U[u].cost)) + '</button>';
+      }
+      if (!b.r) for (const id in TECH) if (TECH[id].at === b.type && !T(id)) {
+        const t = TECH[id], lock = t.age > age();
+        h += '<button class="btn tech" data-act="tech" data-t="' + id + '" data-cost=\'' + JSON.stringify(t.cost) + '\'' + (lock ? ' data-lock="1" disabled' : '') + '>' + t.name + '<small>' + (lock ? AGES[t.age - 1] : t.d) + '</small>' + (lock ? '' : costHTML(t.cost)) + '</button>';
       }
       if (b.type === 'donjon' && age() < 4) { const c = AGE_COST[age()]; h += '<button class="btn primary" data-act="age" data-cost=\'' + JSON.stringify(c) + '\'>' + AGES[age()] + costHTML(c) + '</button>'; }
       if (b.type !== 'donjon') h += '<button class="btn ghost danger" data-act="demolish">' + (confirmDemolish === b.id ? 'Confirmer ?' : 'Démolir') + '</button>';
@@ -1292,7 +1462,7 @@ $('#panel').addEventListener('click', (e) => {
     return refresh();
   }
   if (sel.kind === 'trader') {
-    if (act === 'trade' && doTrade(sel.offers[+el.dataset.i])) { toast('Échange conclu'); save(); }
+    if (act === 'trade' && doTrade(sel.offers[+el.dataset.i])) { toast('Échange conclu'); sfx('coin'); save(); }
     return refresh();
   }
   if (sel.kind === 'prop') {
@@ -1308,6 +1478,12 @@ $('#panel').addEventListener('click', (e) => {
   if (act === 'age') {
     const c = AGE_COST[age()]; if (!afford(c)) return toast('Ressources insuffisantes');
     pay(c); b.up = true; b.left = b.total = AGE_TIME[age()];
+  } else if (act === 'tech') {
+    const id = el.dataset.t, t = TECH[id];
+    if (!t || T(id) || b.r) return;
+    if (t.age > age()) return toast('Disponible à l\'' + AGES[t.age - 1]);
+    if (!afford(t.cost)) return toast('Ressources insuffisantes');
+    pay(t.cost); b.r = { id, left: t.time, total: t.time }; sfx('order');
   } else if (act === 'train') {
     const u = el.dataset.u;
     if (U[u].age > age()) return toast('Disponible à l\'' + AGES[U[u].age - 1]);
@@ -1332,6 +1508,13 @@ function factionRow() {
 }
 $('#menuBtn').addEventListener('click', () => { factionRow(); if (menu.showModal) menu.showModal(); else menu.setAttribute('open', ''); });
 $('#closeMenu').addEventListener('click', () => menu.close());
+function soundLabel() { $('#soundBtn').textContent = muted ? 'Son : coupé' : 'Son : activé'; }
+$('#soundBtn').addEventListener('click', () => {
+  muted = !muted; soundLabel();
+  try { localStorage.setItem('warlike-roe-mute', muted ? '1' : '0'); } catch (e) { /* stockage indisponible */ }
+  if (!muted) { audioOn(); sfx('done'); }
+});
+soundLabel();
 $('#factions').addEventListener('click', async (e) => {
   const el = e.target.closest('.sw'); if (!el) return;
   S.faction = el.dataset.c; factionRow(); await loadSprites(); buildBar(); hud(); save();
@@ -1405,10 +1588,11 @@ function frame(t) {
     const ps = document.getElementById('pstat'); // texte vivant du panneau, sans le reconstruire
     if (ps) {
       if (!sel && selU.length > 1) { /* texte fixe */ }
-      else if (!sel && selU.length === 1) ps.textContent = Math.ceil(selU[0].hp) + '/' + U[selU[0].type].hp + ' PV · ' + ORD[selU[0].ord.k];
+      else if (!sel && selU.length === 1) ps.textContent = Math.ceil(selU[0].hp) + '/' + hpOf(selU[0].type) + ' PV · ' + ORD[selU[0].ord.k];
       else if (sel && sel.kind === 'trader') ps.textContent = mmss(Math.max(0, sel.t));
       else if (sel && sel.kind === 'fb') ps.textContent = Math.ceil(sel.hp) + '/' + Math.round(sel.max) + ' PV';
       else if (sel && sel.left > 0) ps.textContent = jobText(sel);
+      else if (sel && sel.r) ps.textContent = 'Recherche : ' + TECH[sel.r.id].name + ', ' + Math.ceil(sel.r.left) + ' s';
     }
   }
   saveT += dt; if (saveT > 10) { saveT = 0; save(); }
@@ -1430,9 +1614,10 @@ async function start() {
   window.__roe = { // crochets pour tests/scenarios.js
     S: () => S, W: () => W, units: () => units, carts: () => carts, foes: () => foes, props: () => props, occ: () => occ, trader: () => trader,
     explored: () => explored, visible: () => visible, sel: () => ({ sel, selU }),
-    B, U, N, PC, EC, NODE, key, cam, toTile, toScreen, select, setScene, startRaid, spawnTrader, doTrade, sendMarch, draw, stored, tap, order, selectBox,
+    B, U, N, PC, EC, NODE, TECH, T, hpOf, atkOf, bmax, sndCount, SND, lineTiles, startPlacing, setGhost, confirmPlacing, findPath, isMuted: () => muted, key, cam, toTile, toScreen, select, setScene, startRaid, spawnTrader, doTrade, sendMarch, draw, stored, tap, order, selectBox,
     spawn, spread, addFoe, placeBuilding, orderGather, orderFarm, orderMove, orderAttack, orderBuild, see, age, popUsed, popCap, armyCount, snapshot,
-    pick: (p) => { pick = p; }, setSel: (l) => { sel = null; selU = l; refresh(); },
+    pick: (p) => { pick = p; },
+    clear(x0, y0, x1, y1) { for (const p of props.slice()) if (p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1) { occ.delete(key(p.x, p.y)); props.splice(props.indexOf(p), 1); } explored.fill(1); repath(); }, setSel: (l) => { sel = null; selU = l; refresh(); },
     sim(sec, each) { for (let t = 0; t < sec; t += 0.1) { simulate(0.1); if (each && each() === false) return; } },
     reset(seed, keep) {
       const s = keep || newState(); if (!keep) { s.seed = seed; s.raid.t = 1e9; s.trade.t = 1e9; }
@@ -1442,7 +1627,7 @@ async function start() {
       const o = near || [PC[0] + 1, PC[1] + 1];
       for (let r = 2; r < 12; r++) for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) if (free(type, o[0] + i, o[1] + j)) {
         const b = placeBuilding(type, o[0] + i, o[1] + j, true);
-        if (built) { b.left = 0; b.hp = B[type].hp; syncCarts(); }
+        if (built) { b.left = 0; b.hp = bmax(b); syncCarts(); repath(); }
         return b;
       }
       return null;

@@ -203,6 +203,39 @@
    "ay": 272,
    "size": 2
   },
+  "palissade": {
+   "file": "palissade.svg",
+   "cat": "batiments",
+   "name": "Palissade",
+   "role": "Mur de bois",
+   "w": 192,
+   "h": 224,
+   "ax": 96,
+   "ay": 160,
+   "size": 1
+  },
+  "mur": {
+   "file": "mur.svg",
+   "cat": "batiments",
+   "name": "Mur de pierre",
+   "role": "Fortification",
+   "w": 192,
+   "h": 224,
+   "ax": 96,
+   "ay": 160,
+   "size": 1
+  },
+  "porte": {
+   "file": "porte.svg",
+   "cat": "batiments",
+   "name": "Porte",
+   "role": "Passage réservé au joueur",
+   "w": 192,
+   "h": 224,
+   "ax": 96,
+   "ay": 160,
+   "size": 1
+  },
   "charrette": {
    "file": "charrette.svg",
    "cat": "vehicules",

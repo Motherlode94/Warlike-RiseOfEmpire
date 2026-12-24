@@ -668,6 +668,45 @@ def baies():
     return s
 
 
+# ---------------------------------------------------------------- murs (une tuile pleine : les segments voisins se raccordent)
+def palissade():
+    s = B()
+    s.ground(-32, -32, 34, 34, 0.2)
+    s.box(-32, -32, 0, 32, 32, 24, WOOD)
+    for x in (-21, 0, 21):
+        s.line((x, 32, 2), (x, 32, 22), WOOD_D, 1)
+    for y in (-21, 0, 21):
+        s.line((32, y, 2), (32, y, 22), WOOD_D, 1)
+    for (x, y) in ((-32, -32), (0, -32), (-32, 0), (0, 0)):
+        s.hip(x, y, x + 32, y + 32, 24, 12, WOOD, 0)
+    return s
+
+
+def mur():
+    s = B()
+    s.ground(-32, -32, 34, 34, 0.2)
+    s.box(-32, -32, 0, 32, 32, 30, STONE)
+    s.line((-32, 32, 15), (32, 32, 15), STONE_D, 1)
+    s.line((32, -32, 15), (32, 32, 15), STONE_D, 1)
+    for (x, y) in ((-32, -32), (18, -32), (-32, 18), (18, 18)):
+        s.box(x, y, 30, x + 14, y + 14, 39, STONE)
+    return s
+
+
+def porte():
+    s = B()
+    s.ground(-32, -32, 34, 34, 0.2)
+    s.box(-32, -32, 0, 32, 32, 34, STONE)
+    s.quadL(-16, 16, 0, 24, 32, WOOD_D)
+    s.quadR(-16, 16, 0, 24, 32, WOOD_D, 0.8)
+    s.line((0, 32, 0), (0, 32, 24), INK, 0.5)
+    s.line((32, 0, 0), (32, 0, 24), INK, 0.5)
+    for (x, y) in ((-32, -32), (18, -32), (-32, 18), (18, 18)):
+        s.box(x, y, 34, x + 14, y + 14, 43, STONE)
+    flag(s, 0, 0, 34, 62, 16)
+    return s
+
+
 CATALOG = [
     # id, fonction, categorie, nom, role, ancre (ox, oy), emprise en tuiles
     ('donjon', donjon, 'batiments', 'Donjon', 'Centre de l\'empire · 2 × 2 tuiles', 2),
@@ -680,6 +719,9 @@ CATALOG = [
     ('chantier', chantier, 'batiments', 'Chantier', 'État en construction', 1),
     ('camp', camp, 'batiments', 'Camp de brigands', 'Ennemi · carte du monde', 1),
     ('forteresse', forteresse, 'batiments', 'Forteresse noire', 'Ennemi · 2 × 2 tuiles', 2),
+    ('palissade', palissade, 'batiments', 'Palissade', 'Mur de bois', 1),
+    ('mur', mur, 'batiments', 'Mur de pierre', 'Fortification', 1),
+    ('porte', porte, 'batiments', 'Porte', 'Passage réservé au joueur', 1),
     ('charrette', charrette, 'vehicules', 'Charrette à bras', 'Transport léger des ressources', 1),
     ('chariot', chariot, 'vehicules', 'Chariot bâché', 'Convoi de ravitaillement', 1),
     ('charrette_dos', lambda: charrette(True), 'vehicules', 'Charrette à bras (dos)', 'Vue arrière pour les déplacements', 1),

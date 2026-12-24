@@ -206,6 +206,74 @@ const tests = [
     R.setSel(vil()); R.draw();
     R.setScene('world'); R.select(R.W().nodes[0]); R.draw(); R.setScene('home');
   }],
+  ['Recherches : achetées dans un bâtiment, elles améliorent unités et récolte', () => {
+    rich(); S().b[0].lvl = 2;
+    const cas = R.place('caserne', true), l = R.spawn('lancier', 12, 13), gold = S().res.gold;
+    ok(R.atkOf('lancier') === 9 && R.hpOf('lancier') === 60, 'valeurs de départ inattendues');
+    R.select(cas); document.querySelector('#panel [data-t=lames]').click();
+    ok(S().res.gold === gold - 100 && cas.r && cas.r.id === 'lames', 'la recherche n\'a pas démarré ou n\'a pas été payée');
+    ok(!document.querySelector('#panel [data-act=tech]'), 'une seconde recherche est proposée pendant la première');
+    R.sim(31);
+    ok(R.T('lames') && R.atkOf('lancier') === 11, 'Lames trempées sans effet');
+    R.select(cas); document.querySelector('#panel [data-t=cuir]').click(); R.sim(31);
+    ok(R.hpOf('lancier') === 72 && l.hp === 72, 'Armures de cuir sans effet sur les soldats existants');
+    R.select(cas);
+    ok(document.querySelector('#panel [data-t=empennage]').disabled, 'une recherche du troisième âge est disponible au deuxième');
+    R.select(null);
+  }],
+  ['Murs : une ligne se trace en deux touchers et un villageois enchaîne les segments', () => {
+    R.clear(13, 15, 19, 15);
+    const wood = S().res.wood, n0 = S().b.length, y = 15;
+    R.setSel([vil()[0]]);
+    R.startPlacing('palissade');
+    R.setGhost(13, y); R.setGhost(19, y);
+    R.confirmPlacing();
+    ok(S().b.length === n0 + 7 && S().res.wood === wood - 56, 'attendu : 7 segments pour 56 bois (' + (S().b.length - n0) + ' posés)');
+    R.sim(150);
+    ok(S().b.filter((b) => b.type === 'palissade' && !b.left).length === 7, 'tous les segments ne sont pas construits');
+    R.reset(SEED); // même tracé qu'au doigt près du donjon : la bannière coupe la ligne, la forêt borde le sud
+    R.startPlacing('palissade'); R.setGhost(9, 12); R.setGhost(15, 12); R.confirmPlacing();
+    const n = S().b.filter((b) => b.type === 'palissade').length;
+    R.sim(150);
+    ok(n >= 5 && S().b.filter((b) => b.type === 'palissade' && !b.left).length === n, 'le villageois abandonne les segments au-delà d\'un obstacle');
+    R.setSel([]);
+  }],
+  ['Murs : ils arrêtent l\'ennemi, la porte ne laisse passer que le joueur', () => {
+    const c = [17, 17];
+    R.clear(c[0] - 5, c[1] - 5, c[0] + 5, c[1] + 5);
+    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) if (Math.max(Math.abs(i), Math.abs(j)) === 2) {
+      const t = i === 2 && j === 0 ? 'porte' : 'mur', b = R.placeBuilding(t, c[0] + i, c[1] + j, true); b.left = 0; b.hp = R.bmax(b);
+    }
+    ok(R.findPath(c[0] + 4, c[1], c[0], c[1], false) !== null, 'le joueur ne peut pas franchir sa porte');
+    ok(R.findPath(c[0] + 4, c[1], c[0], c[1], true) === null, 'l\'ennemi peut entrer dans l\'enclos');
+    const inner = R.spawn('villageois', c[0], c[1]), f = R.addFoe('brute', c[0] + 4, c[1] + 1, 'raid');
+    let insideWall = 0, hurt = false;
+    R.sim(40, () => { if (R.foes().includes(f) && Math.max(Math.abs(Math.round(f.x) - c[0]), Math.abs(Math.round(f.y) - c[1])) <= 2) insideWall++; if (inner.hp < R.hpOf('villageois')) hurt = true; });
+    ok(insideWall === 0 && !hurt, 'l\'ennemi a traversé le mur ou touché l\'unité à l\'abri');
+  }],
+  ['Murs : sans autre accès, l\'ennemi ouvre une brèche', () => {
+    R.clear(R.PC[0] - 3, R.PC[1] - 3, R.PC[0] + 4, R.PC[1] + 4);
+    for (let i = -2; i <= 3; i++) for (let j = -2; j <= 3; j++) if (i === -2 || i === 3 || j === -2 || j === 3) {
+      const x = R.PC[0] + i, y = R.PC[1] + j;
+      const b = R.placeBuilding('palissade', x, y, true); b.left = 0; b.hp = R.bmax(b);
+    }
+    const walls = () => S().b.filter((b) => b.type === 'palissade').length, n = walls();
+    for (const u of R.units().slice()) u.hp = 0; // personne dehors : seule cible, les murs
+    R.sim(0.2);
+    for (let i = 0; i < 6; i++) R.addFoe('brute', 18 + i % 2, 10 + ((i / 2) | 0), 'raid');
+    R.sim(240, () => walls() === n);
+    ok(walls() < n, 'aucun mur n\'a cédé');
+  }],
+  ['Son : les actions déclenchent leurs bruitages, le réglage se retient', () => {
+    const v = vil()[0], p = near(trees(), v), c0 = R.sndCount.chop || 0, h0 = R.sndCount.hit || 0, r0 = R.sndCount.raid || 0;
+    R.orderGather(v, p); R.spawn('lancier', 14, 12); R.addFoe('brigand', 16, 12, 'raid');
+    R.sim(20); R.startRaid();
+    ok((R.sndCount.chop || 0) > c0 && (R.sndCount.hit || 0) > h0 && (R.sndCount.raid || 0) === r0 + 1, 'bruitages non déclenchés (coupe, coup, alerte de raid)');
+    ok(Object.keys(R.SND).length >= 12, 'banque de sons incomplète');
+    const btn = document.getElementById('soundBtn'), was = R.isMuted();
+    btn.click(); ok(R.isMuted() === !was && /coupé|activé/.test(btn.textContent), 'le bouton Son ne bascule pas');
+    btn.click(); ok(R.isMuted() === was, 'le bouton Son ne revient pas à l\'état initial');
+  }],
   ['Sauvegarde : unités, ordres, carte explorée et base ennemie sont conservés', () => {
     const v = vil()[0], p = near(trees(), v);
     R.orderGather(v, p); R.spawn('lancier', 12, 12);
