@@ -1,6 +1,7 @@
-/* Warlike – Rise of Empire · prototype 0.3
- * Jeu de stratégie/gestion isométrique pour écran tactile : navigateur et Android (projet natif Capacitor dans android/).
- * Aucune dépendance : canvas 2D + DOM. Les sprites viennent de www/assets (tools/gen_assets.py).
+/* Warlike – Rise of Empire · prototype 0.4
+ * Jeu de stratégie/gestion isométrique pour navigateur, sur PC et sur Android. Rien à installer.
+ * Aucune dépendance, aucun build : HTML + canvas 2D + JavaScript. Les sprites viennent de assets/ (tools/gen_assets.py).
+ * index.html?test lance les scénarios de tests/scenarios.js dans la page.
  * Deux scènes : le royaume (construction, raids en temps réel) et la carte du monde (expéditions).
  */
 (() => {
@@ -17,6 +18,7 @@ const FACTIONS = ['#c8452f', '#2f6fc8', '#e0a021', '#7a4cc2'];
 const RES = ['food', 'wood', 'stone', 'gold'];
 const RES_NAME = { food: 'nourriture', wood: 'bois', stone: 'pierre', gold: 'or' };
 const MAX_LVL = 5;
+const TEST = /[?&]test\b/.test(location.search); // mode test : pas de sauvegarde, le temps est piloté par les scénarios
 
 // ------------------------------------------------------------------ données de jeu
 const B = {
@@ -65,6 +67,7 @@ let sel = null, placing = null, confirmDemolish = 0;
 let scene = 'home';
 let foes = [], shots = [], raidOn = false, raidLoot = 0, raidFled = false;
 let W = null, pick = {};
+let trader = null; // marchand itinérant (non sauvegardé)
 const cam = { x: 0, y: 0, z: 0.7 };
 const camSaved = { home: null, world: null };
 let vw = 0, vh = 0, dpr = 1;
@@ -93,10 +96,15 @@ function migrate(s) { // complète les sauvegardes des versions précédentes
   s.army = Object.assign({ lancier: 0, archer: 0, catapulte: 0 }, s.army);
   s.raid = Object.assign({ t: 120, n: 0, rep: 0 }, s.raid);
   s.w = Object.assign({ nodes: {}, marches: [], wins: 0, fort: 0 }, s.w);
+  s.hero = Object.assign({ lvl: 1, xp: 0, away: false, down: 0 }, s.hero);
+  s.hero.away = s.w.marches.some((m) => m.hero);
+  s.trade = Object.assign({ t: 90 }, s.trade);
+  s.marks = s.marks || [];
   return s;
 }
-function save() { S.t = Date.now(); try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) { /* stockage indisponible */ } }
+function save() { if (TEST) return; S.t = Date.now(); try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) { /* stockage indisponible */ } }
 function load() {
+  if (TEST) return null;
   try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); if (s && s.v === 1 && Array.isArray(s.b) && s.b[0].type === 'donjon') return migrate(s); } catch (e) { /* ignore */ }
   return null;
 }
@@ -119,7 +127,8 @@ function buildWorld() {
     }
     if (type && !gone.has(key(i, j))) props.push({ kind: 'prop', type, x: i, y: j });
   }
-  for (const p of props) occ.set(key(p.x, p.y), p);
+  const marks = new Set(S.marks);
+  for (const p of props) { occ.set(key(p.x, p.y), p); if (marks.has(key(p.x, p.y))) p.mark = true; }
   for (const b of S.b) mark(b, b);
 }
 function mark(b, v) {
@@ -151,12 +160,24 @@ const afford = (c) => RES.every((k) => (S.res[k] || 0) >= (c[k] || 0));
 function pay(c) { for (const k in c) S.res[k] -= c[k]; }
 function upCost(b) { const c = {}, base = B[b.type].cost; for (const k in base) c[k] = Math.round(base[k] * Math.pow(1.7, b.lvl) / 5) * 5; return c; }
 const upTime = (b) => Math.round(B[b.type].time * b.lvl * 1.2);
+const builderCount = () => Math.min(6, 1 + S.b[0].lvl);
+const gathererCount = () => Math.min(10, 2 + count('maison'));
+const storeCap = (b) => Math.round(120 * lvlMul(b));
+const stored = (b) => { let n = 0; if (b.store) for (const k in b.store) n += b.store[k]; return n; };
+const heroUnlocked = () => S.b[0].lvl >= 2;
+const heroReady = () => heroUnlocked() && !S.hero.away && !(S.hero.down > Date.now());
+const heroBonus = () => 0.2 + 0.05 * (S.hero.lvl - 1);
 
 function tick(dt, quiet) {
-  const r = rates();
-  for (const k of RES) S.res[k] += r[k] * dt;
+  let jobs = 0;
   for (const b of S.b) {
-    if (b.left > 0) {
+    const d = B[b.type];
+    if (d.prod && active(b)) for (const k in d.prod) { // le donjon encaisse directement ; les autres stockent en attendant la charrette
+      const n = d.prod[k] * lvlMul(b) * dt;
+      if (b.type === 'donjon' || quiet) S.res[k] += n;
+      else { if (!b.store) b.store = {}; b.store[k] = Math.min(storeCap(b), (b.store[k] || 0) + n); }
+    }
+    if (b.left > 0 && (quiet ? jobs++ < builderCount() : actors.some((a) => a.job === b.id && a.at))) { // un chantier n'avance qu'avec un bâtisseur sur place
       b.left -= dt;
       if (b.left <= 0) { b.left = 0; if (b.up) { b.up = false; b.lvl++; toast(B[b.type].name + ' niveau ' + b.lvl); } else toast(B[b.type].name + ' : construction terminée'); syncActors(); refresh(); }
     }
@@ -281,21 +302,22 @@ function walk(o, gx, gy, sp, soft, strict) {
 }
 function repath() { // après une construction, une démolition ou une récolte
   for (const o of actors.concat(foes)) { o.path = undefined; o.gk = -1; }
-  for (const a of actors) {
+  for (const a of actors.concat(trader ? [trader] : [])) {
     if (!isFree(Math.round(a.x), Math.round(a.y))) [a.x, a.y] = nearFree(Math.round(a.x), Math.round(a.y));
-    if (!(foes.length && a.role === 'army')) { a.go = false; a.wait = Math.random(); }
+    if (a.job || a.task || a.carry || a.role === 'cart' || a.kind === 'trader') aim(a); // reprend son travail depuis la nouvelle disposition
+    else if (!(foes.length && a.role === 'army')) { a.go = false; a.wait = Math.random(); }
   }
 }
 
 // ------------------------------------------------------------------ acteurs (vie du village)
 function syncActors() {
   const want = [];
-  const houses = count('maison');
-  for (let i = 0; i < Math.min(2 + houses * 2, 12); i++) want.push({ type: i % 4 === 1 ? 'batisseur' : i % 7 === 3 ? 'marchand' : 'villageois', role: 'civil' });
+  for (let i = 0; i < builderCount(); i++) want.push({ type: 'batisseur', role: 'builder' });
+  for (let i = 0; i < gathererCount(); i++) want.push({ type: 'villageois', role: 'civil' });
   for (const u of UNITS) for (let i = 0; i < S.army[u]; i++) want.push({ type: u, role: u === 'catapulte' ? 'siege' : 'army' });
-  if (S.b[0].lvl >= 2) want.push({ type: 'chevalier', role: 'army' });
+  if (heroReady()) want.push({ type: 'chevalier', role: 'army' });
   const prod = S.b.filter((b) => B[b.type].prod && b.type !== 'donjon' && !b.left);
-  prod.slice(0, 4).forEach((b, i) => want.push({ type: i % 2 ? 'chariot' : 'charrette', role: 'cart', home: b.id }));
+  prod.slice(0, 8).forEach((b, i) => want.push({ type: i % 2 ? 'chariot' : 'charrette', role: 'cart', home: b.id }));
   const next = [];
   for (const w of want) {
     const i = actors.findIndex((a) => a.type === w.type && a.role === w.role && a.home === w.home);
@@ -303,20 +325,15 @@ function syncActors() {
     else {
       const k = S.b.find((x) => x.type === 'caserne'), wide = w.role === 'cart' || w.role === 'siege';
       const p = w.role === 'siege' && k ? pickOne(freeAround(k.x, k.y, 1, 1, 2)) || nearFree(k.x, k.y) : nearFree(11, 13);
-      next.push({ ...w, x: p[0], y: p[1], gx: p[0], gy: p[1], wait: Math.random() * 2, go: false, ph: Math.random() * 6, flip: false, leg: 0, dir: 0,
+      next.push({ ...w, x: p[0], y: p[1], gx: p[0], gy: p[1], wait: Math.random() * 2, go: false, ph: Math.random() * 6, flip: false, leg: 0, dir: 0, fresh: true,
         ox: wide ? 0 : (Math.random() - 0.5) * 0.5, oy: wide ? 0 : (Math.random() - 0.5) * 0.5, hp: STAT[w.type] ? STAT[w.type].hp : 1, cd: 0 });
     }
   }
   actors = next;
 }
-function retarget(a) { // choisit une tuile libre au pied d'un bâtiment
+function retarget(a) { // flânerie : une tuile libre au pied d'un bâtiment
   let c;
-  if (a.role === 'cart') {
-    const b = S.b.find((x) => x.id === a.home) || S.b[0];
-    a.leg ^= 1;
-    const t = a.leg ? b : S.b[0];
-    c = freeAround(t.x, t.y, B[t.type].size, 1, 1);
-  } else if (a.role === 'army') {
+  if (a.role === 'army') {
     const k = S.b.find((x) => x.type === 'caserne') || S.b[0];
     c = freeAround(k.x, k.y, B[k.type].size, 1, 2);
   } else {
@@ -326,6 +343,106 @@ function retarget(a) { // choisit une tuile libre au pied d'un bâtiment
   if (!c.length) { a.wait = 2; return; }
   [a.gx, a.gy] = pickOne(c); a.path = undefined; a.gk = -1; a.go = true;
 }
+// --- métiers : chaque personnage a un travail
+function setDest(a, list, x, y) { // vise la tuile libre la plus proche de la liste, sinon près de (x, y)
+  let best = null, bd = 1e9;
+  for (const c of list) { const d = Math.abs(c[0] - a.x) + Math.abs(c[1] - a.y); if (d < bd) { bd = d; best = c; } }
+  if (!best) best = nearFree(x, y);
+  a.gx = best[0]; a.gy = best[1]; a.path = undefined; a.gk = -1; a.at = false;
+}
+const ringOf = (b) => freeAround(b.x, b.y, B[b.type].size, 1, 1);
+function aim(a) { // (re)calcule la destination selon le travail en cours
+  if (a.role === 'builder' && a.job) { const b = S.b.find((x) => x.id === a.job); if (b) setDest(a, ringOf(b), b.x, b.y); }
+  else if (a.role === 'cart') { const b = a.leg ? S.b[0] : S.b.find((x) => x.id === a.home) || S.b[0]; setDest(a, ringOf(b), b.x, b.y); }
+  else if (a.carry) setDest(a, ringOf(S.b[0]), 11, 12);
+  else if (a.task) setDest(a, freeAround(a.task.x, a.task.y, 1, 1, 1), a.task.x, a.task.y);
+  else if (a.kind === 'trader') { if (a.state === 'out') setDest(a, [], a.sx, a.sy); else setDest(a, ringOf(S.b[0]), 12, 12); }
+}
+function arrive(a, sp) { // marche vers la destination ; true une fois sur place
+  if (a.at) return true;
+  let r = walk(a, a.gx, a.gy, sp, false, true);
+  if (r === null) r = step(a, a.gx, a.gy, sp); // aucun chemin dégagé : coupe tout droit
+  if (r) a.at = true;
+  return a.at;
+}
+function assignBuilders() {
+  for (const b of S.b) {
+    if (!(b.left > 0) || actors.some((a) => a.job === b.id)) continue;
+    let best = null, bd = 1e9;
+    for (const a of actors) if (a.role === 'builder' && !a.job) { const d = Math.abs(a.x - b.x) + Math.abs(a.y - b.y); if (d < bd) { bd = d; best = a; } }
+    if (!best) return;
+    best.job = b.id; aim(best);
+  }
+}
+function removeProp(p) {
+  S.gone.push(key(p.x, p.y)); S.marks = S.marks.filter((k) => k !== key(p.x, p.y));
+  occ.delete(key(p.x, p.y)); props.splice(props.indexOf(p), 1);
+  if (sel === p) select(null);
+  repath();
+}
+function civil(a, dt) { // villageois : récolte les arbres et rochers désignés, puis rapporte au donjon
+  if (a.carry) {
+    if (arrive(a, 1.1 * dt)) { for (const k in a.carry) S.res[k] += a.carry[k]; a.carry = null; a.go = false; a.wait = 0.5; }
+    return true;
+  }
+  if (a.task) {
+    const p = a.task;
+    if (!p.mark || !props.includes(p)) { a.task = null; return false; }
+    if (!arrive(a, 1.2 * dt)) return true;
+    p.work = (p.work || 0) + dt; a.ph += dt * 10;
+    if (p.work >= 4) { a.task = null; a.carry = { ...HARVEST[p.type] }; removeProp(p); aim(a); }
+    return true;
+  }
+  let best = null, bd = 1e9;
+  for (const p of props) if (p.mark && !actors.some((b) => b.task === p)) { const d = Math.abs(p.x - a.x) + Math.abs(p.y - a.y); if (d < bd) { bd = d; best = p; } }
+  if (!best) return false;
+  a.task = best; a.go = false; aim(a);
+  return true;
+}
+function cart(a, dt) { // charrette : charge la production du bâtiment et la livre au donjon
+  const home = S.b.find((x) => x.id === a.home); if (!home) return;
+  if (a.fresh) { a.fresh = false; aim(a); }
+  if (a.wait > 0 && a.at) { a.wait -= dt; return; }
+  if (!arrive(a, 0.9 * dt)) return;
+  if (a.leg === 0) {
+    if (stored(home) < 15) return; // attend un chargement suffisant
+    a.cargo = {};
+    for (const k in home.store) { a.cargo[k] = Math.floor(home.store[k]); home.store[k] -= a.cargo[k]; }
+    a.leg = 1;
+  } else {
+    if (a.cargo) for (const k in a.cargo) S.res[k] += a.cargo[k];
+    a.cargo = null; a.leg = 0;
+  }
+  aim(a); a.wait = 0;
+}
+// --- marchand itinérant
+const VAL = { food: 1, wood: 1, stone: 1.6, gold: 3 };
+function spawnTrader() {
+  const p = nearFree(N - 1, 7 + ((Math.random() * 8) | 0)), offers = [];
+  for (let t = 0; t < 40 && offers.length < 3; t++) {
+    const a = pickOne(RES), b = pickOne(RES);
+    if (a === b || offers.some((o) => o.a === a && o.b === b)) continue;
+    const n = a === 'gold' ? 50 : 100;
+    offers.push({ a, n, b, m: Math.max(5, Math.round(n * VAL[a] / VAL[b] * 0.8 / 5) * 5), left: 3 });
+  }
+  trader = { kind: 'trader', type: 'marchand', x: p[0], y: p[1], sx: p[0], sy: p[1], state: 'in', t: 75, offers, ph: 0, flip: false };
+  aim(trader);
+}
+function doTrade(o) {
+  if (!o || o.left <= 0 || S.res[o.a] < o.n) return false;
+  S.res[o.a] -= o.n; S.res[o.b] += o.m; o.left--;
+  return true;
+}
+function tradeTick(dt) {
+  if (!trader) { S.trade.t -= dt; if (S.trade.t <= 0) spawnTrader(); return; }
+  if (trader.state === 'stay') {
+    trader.t -= dt;
+    if (trader.t <= 0) { trader.state = 'out'; if (sel === trader) select(null); aim(trader); }
+  } else if (arrive(trader, 1.1 * dt)) {
+    if (trader.state === 'in') { trader.state = 'stay'; toast('Un marchand est arrivé près du donjon'); hud(); }
+    else { if (sel === trader) select(null); trader = null; S.trade.t = 150 + Math.random() * 90; }
+  }
+}
 function step(o, tx, ty, sp) { // avance o vers (tx, ty) ; renvoie true à l'arrivée
   const dx = tx - o.x, dy = ty - o.y, d = Math.hypot(dx, dy);
   if (d <= sp) { o.x = tx; o.y = ty; return true; }
@@ -334,17 +451,27 @@ function step(o, tx, ty, sp) { // avance o vers (tx, ty) ; renvoie true à l'arr
   return false;
 }
 function moveActors(dt) {
+  assignBuilders();
   for (const a of actors) {
     if (a.down > 0) { a.down -= dt; continue; }
     if (a.role === 'siege') continue; // les engins de siège restent garés près de la caserne
+    if (a.role === 'cart') { cart(a, dt); continue; }
+    if (a.role === 'builder' && a.job) {
+      const b = S.b.find((x) => x.id === a.job);
+      if (!b || !(b.left > 0)) { a.job = null; a.at = false; a.go = false; a.wait = 0.5; }
+      else if (arrive(a, 1.3 * dt)) a.ph += dt * 10;
+      continue;
+    }
+    if (a.role === 'civil' && civil(a, dt)) continue;
     const st = STAT[a.type];
     if (a.role === 'army' && st) {
       if (foes.length && st.range > 0) continue; // au combat : géré par fight()
       if (a.hp < st.hp) a.hp = Math.min(st.hp, a.hp + 3 * dt);
     }
     if (!a.go) { a.wait -= dt; if (a.wait <= 0) retarget(a); continue; }
-    if (walk(a, a.gx, a.gy, (a.role === 'cart' ? 0.9 : 1.2) * dt, false, true) !== false) { a.go = false; a.wait = 1 + Math.random() * 3; }
+    if (walk(a, a.gx, a.gy, 1.2 * dt, false, true) !== false) { a.go = false; a.wait = 1 + Math.random() * 3; }
   }
+  tradeTick(dt);
 }
 
 // ------------------------------------------------------------------ raids et combat en temps réel
@@ -369,7 +496,7 @@ function startRaid() {
 }
 function endRaid() {
   raidOn = false; S.raid.t = 150 + Math.random() * 70; shots = [];
-  if (raidFled) toast('Raid terminé : ' + Math.floor(raidLoot) + ' ressources pillées');
+  if (raidFled || raidLoot > 0) toast('Raid terminé : ' + Math.floor(raidLoot) + ' ressources pillées');
   else { const g = 15 * S.raid.n; S.res.gold += g; S.raid.rep = (S.raid.rep || 0) + 1; toast('Raid repoussé · +' + g + ' or'); }
   save();
 }
@@ -384,6 +511,7 @@ function fight(dt) {
   shots = shots.filter((s) => s.t < 0.22);
   if (!foes.length) { if (raidOn) endRaid(); return; }
   const army = actors.filter((a) => a.role === 'army' && STAT[a.type] && STAT[a.type].range > 0 && !(a.down > 0));
+  const convoys = actors.filter((a) => a.role === 'cart' && a.cargo);
 
   for (const f of foes) {
     const st = STAT[f.type]; f.cd -= dt;
@@ -393,6 +521,10 @@ function fight(dt) {
       f.at = false;
       if (dist(f, t) <= st.range) { if (f.cd <= 0) { f.cd = st.cd; t.hp -= st.atk; } }
       else walk(f, t.x, t.y, 1.1 * dt, true);
+    } else if ((f.prey = nearest(convoys, f, 4)) && f.prey.cargo) { // attaque un convoi chargé
+      f.at = false;
+      if (dist(f, f.prey) > 1.2) walk(f, f.prey.x, f.prey.y, 1.3 * dt, true);
+      else { for (const k in f.prey.cargo) raidLoot += f.prey.cargo[k]; f.prey.cargo = null; f.prey.leg = 0; aim(f.prey); toast('Un convoi a été pillé par les brigands'); }
     } else if (!f.at) f.at = walk(f, f.gx, f.gy, 1.1 * dt, true); // contourne les bâtiments jusqu'au pied du donjon
     else { // pillage du donjon
       f.lootT += dt;
@@ -479,7 +611,7 @@ function lootOf(n) {
 }
 const travelTime = (n) => Math.round(Math.hypot(nodeC(n).x - HOME[0] - 0.5, nodeC(n).y - HOME[1] - 0.5) * 2.2);
 
-function battle(units, n) { // résolution par tours : renvoie survivants, pertes, victoire
+function battle(units, n, hero) { // résolution par tours : renvoie survivants, pertes, victoire
   const g = garrison(n), our = {}, foe = { brigand: g.brigand * STAT.brigand.hp, brute: g.brute * STAT.brute.hp };
   for (const u of UNITS) our[u] = (units[u] || 0) * STAT[u].hp;
   let wall = g.wall;
@@ -488,12 +620,12 @@ function battle(units, n) { // résolution par tours : renvoie survivants, perte
   for (let round = 1; round <= 120; round++) {
     const L = alive(our, 'lancier'), A = alive(our, 'archer'), C = alive(our, 'catapulte');
     if (L + A + C === 0) break;
-    let dmg = (L * STAT.lancier.atk + A * STAT.archer.atk * (round === 1 ? 2 : 1) + C * STAT.catapulte.atk) * (0.9 + Math.random() * 0.2);
+    let dmg = (L * STAT.lancier.atk + A * STAT.archer.atk * (round === 1 ? 2 : 1) + C * STAT.catapulte.atk) * (0.9 + Math.random() * 0.2) * (hero ? 1 + heroBonus() : 1);
     if (wall > 0) { wall -= C * STAT.catapulte.siege + (L + A) * 1.5; dmg *= 0.5; }
     hit(foe, ['brigand', 'brute'], dmg);
     const fb = alive(foe, 'brigand'), ft = alive(foe, 'brute');
     if (fb + ft === 0) break;
-    hit(our, ['lancier', 'archer', 'catapulte'], (fb * STAT.brigand.atk + ft * STAT.brute.atk) * (0.9 + Math.random() * 0.2) * (wall > 0 ? 1.1 : 1));
+    hit(our, ['lancier', 'archer', 'catapulte'], (fb * STAT.brigand.atk + ft * STAT.brute.atk) * (0.9 + Math.random() * 0.2) * (wall > 0 ? 1.1 : 1) * (hero ? 0.9 : 1));
   }
   const left = {}, lost = {};
   for (const u of UNITS) { left[u] = alive(our, u); lost[u] = (units[u] || 0) - left[u]; }
@@ -504,7 +636,9 @@ function sendMarch(n) {
   const units = {};
   for (const u of UNITS) { units[u] = Math.min(pick[u] || 0, S.army[u]); S.army[u] -= units[u]; }
   if (!sumUnits(units)) return toast('Aucune troupe sélectionnée');
-  S.w.marches.push({ id: S.nid++, node: n.id, units, t: 0, total: travelTime(n), phase: 'go', loot: null });
+  const hero = !!pick.hero && heroReady();
+  if (hero) S.hero.away = true;
+  S.w.marches.push({ id: S.nid++, node: n.id, units, hero, t: 0, total: travelTime(n), phase: 'go', loot: null });
   syncActors(); toast('Armée en marche vers ' + nodeName(n).toLowerCase()); select(null); save();
 }
 const listUnits = (u, names) => Object.keys(u).filter((k) => u[k] > 0).map((k) => u[k] + ' ' + (names[k] || k)).join(', ') || 'aucune';
@@ -514,18 +648,21 @@ function tickMarches(dt, quiet) {
     const n = W.nodes.find((x) => x.id === m.node);
     if (m.phase === 'go') {
       if (!n || !nodeAlive(n)) { m.phase = 'back'; m.t = 0; continue; }
-      const L = nodeLvl(n), res = battle(m.units, n), loot = res.win ? lootOf(n) : null;
+      const L = nodeLvl(n), res = battle(m.units, n, m.hero), loot = res.win ? lootOf(n) : null;
+      res.hero = m.hero ? { lvl: S.hero.lvl, bonus: Math.round(heroBonus() * 100) } : null;
       if (res.win) {
         S.w.nodes[n.id] = { k: (nodeState(n).k || 0) + 1, until: Date.now() + (n.type === 'forteresse' ? 900 : 300) * 1000 };
         S.w.wins = (S.w.wins || 0) + 1; if (n.type === 'forteresse') S.w.fort = (S.w.fort || 0) + 1;
+        if (m.hero) { S.hero.xp += L; while (S.hero.lvl < 10 && S.hero.xp >= 4 * S.hero.lvl) { S.hero.xp -= 4 * S.hero.lvl; S.hero.lvl++; res.hero.up = S.hero.lvl; } }
       }
       m.units = res.left; m.loot = loot; m.phase = 'back'; m.t = 0;
-      if (!sumUnits(res.left)) S.w.marches.splice(S.w.marches.indexOf(m), 1);
+      if (!sumUnits(res.left) && !m.hero) S.w.marches.splice(S.w.marches.indexOf(m), 1);
       if (quiet) toast(res.win ? 'Victoire en expédition' : 'Défaite en expédition'); else report(n, L, res, loot);
       refresh();
     } else {
       for (const u of UNITS) S.army[u] += m.units[u] || 0;
       if (m.loot) for (const k in m.loot) S.res[k] += m.loot[k];
+      if (m.hero) { S.hero.away = false; if (!sumUnits(m.units)) S.hero.down = Date.now() + 60000; }
       S.w.marches.splice(S.w.marches.indexOf(m), 1);
       toast(m.loot ? 'Armée de retour avec le butin' : 'Armée de retour au royaume');
       syncActors(); refresh();
@@ -540,6 +677,7 @@ function report(n, L, res, loot) {
     '<dl><dt>Ennemis vaincus</dt><dd>' + listUnits(res.killed, FN) + '</dd>' +
     '<dt>Pertes</dt><dd>' + listUnits(res.lost, UN) + '</dd>' +
     '<dt>Survivants</dt><dd>' + listUnits(res.left, UN) + '</dd>' +
+    (res.hero ? '<dt>Héros</dt><dd>Chevalier niv. ' + res.hero.lvl + ' · +' + res.hero.bonus + ' % de dégâts' + (res.hero.up ? ' · passe niv. ' + res.hero.up : '') + '</dd>' : '') +
     (loot ? '<dt>Butin</dt><dd>' + costHTML(loot).replace('Coût', 'Butin') + '</dd>' : '') + '</dl>' +
     '<p class="muted">' + (res.win ? (sumUnits(res.left) ? 'L\'armée rentre avec le butin.' : '') : sumUnits(res.left) ? 'Les survivants battent en retraite.' : 'Aucun survivant.') + '</p>';
   const d = $('#report'); if (!d.open) { if (d.showModal) d.showModal(); else d.setAttribute('open', ''); }
@@ -589,7 +727,7 @@ function draw() {
   const vis = begin(N, ground);
 
   if (sel) {
-    const [wx, wy, n] = sel.kind === 'prop' ? [(sel.x - sel.y) * HW, (sel.x + sel.y) * HH, 1] : bCenter(sel);
+    const [wx, wy, n] = sel.kind === 'prop' || sel.kind === 'trader' ? [(sel.x - sel.y) * HW, (sel.x + sel.y) * HH, 1] : sel.kind === 'node' ? [0, 0, 0] : bCenter(sel);
     diamond(wx, wy, n); ctx.fillStyle = 'rgba(232,185,58,.28)'; ctx.fill(); ctx.strokeStyle = '#e8b93a'; ctx.lineWidth = 3; ctx.stroke();
   }
   if (placing) {
@@ -600,21 +738,27 @@ function draw() {
   }
 
   const list = [];
+  ctx.setLineDash([8, 6]); ctx.lineWidth = 3; ctx.strokeStyle = '#e8b93a';
+  for (const p of props) if (p.mark) { const [wx, wy] = tw(p.x, p.y); diamond(wx, wy, 0.8); ctx.stroke(); } // récoltes demandées
+  ctx.setLineDash([]);
   for (const p of props) { const [wx, wy] = tw(p.x, p.y); if (vis(wx, wy)) list.push([p.x + p.y, 0, p, wx, wy]); }
   for (const b of S.b) { const [wx, wy, n] = bCenter(b); list.push([b.x + b.y + (n - 1), 1, b, wx, wy]); }
+  if (trader) { const [wx, wy] = tw(trader.x, trader.y); list.push([trader.x + trader.y, 5, trader, wx, wy]); }
   for (const a of actors) { if (a.down > 0) continue; const [wx, wy] = tw(a.x + (a.ox || 0), a.y + (a.oy || 0)); if (vis(wx, wy)) list.push([a.x + a.y, 2, a, wx, wy]); }
   for (const f of foes) { const [wx, wy] = tw(f.x, f.y); list.push([f.x + f.y, 4, f, wx, wy]); }
   if (placing) { const n = B[placing.type].size, cx = placing.x + (n - 1) / 2, cy = placing.y + (n - 1) / 2; list.push([placing.x + placing.y + n - 1 + 0.01, 3, placing, (cx - cy) * HW, (cx + cy) * HH]); }
   list.sort((a, b) => a[0] - b[0]);
 
   for (const [, kind, o, wx, wy] of list) {
-    if (kind === 0) blit(o.type, wx, wy);
+    if (kind === 0) { blit(o.type, wx, wy); if (o.work > 0) bar(wx, wy - 96, 40, o.work / 4, '#e8b93a', 5); }
+    else if (kind === 5) { blit('marchand', wx, wy - (o.state !== 'stay' ? Math.abs(Math.sin(o.ph || 0)) * 3 : 0), 1.15, o.flip); if (o.state === 'stay') badge(wx, wy - 92, 'Marchand'); }
     else if (kind === 2 || kind === 4) {
-      const walking = kind === 4 ? o.state !== 'loot' : (o.go || (foes.length && o.role === 'army')), k = o.type === 'brute' ? 1.25 : 1;
+      const walking = kind === 4 ? o.state !== 'loot' : (o.go || o.job || o.task || o.carry || (foes.length && o.role === 'army')), k = o.type === 'brute' ? 1.25 : 1;
       const cart = o.role === 'cart'; // véhicules : vue de face vers +x/+y, vue de dos vers -x/-y, miroir pour l'axe y
       blit(cart && o.dir >= 2 ? o.type + '_dos' : o.type, wx, wy - (walking && !cart && o.role !== 'siege' ? Math.abs(Math.sin(o.ph || 0)) * 3 : 0), k, cart ? o.dir % 2 === 1 : o.flip);
       const st = STAT[o.type];
       if (st && o.hp < st.hp && (kind === 4 || o.role === 'army')) bar(wx, wy - 76 * k, 30, o.hp / st.hp, kind === 4 ? '#ff6e5a' : '#7fd26a', 4);
+      if (o.carry) blit(o.carry.stone ? 'tas_pierre' : 'tas_bois', wx + (o.flip ? -12 : 12), wy - 4, 0.3);
     }
     else if (kind === 3) { ctx.globalAlpha = 0.75; blit(o.type, wx, wy); ctx.globalAlpha = 1; }
     else {
@@ -623,6 +767,7 @@ function draw() {
       if (o.left > 0) bar(wx, wy - (building ? 70 * d.size : d.hit) - 6, 70 * d.size, 1 - o.left / (o.total || 1), '#e8b93a');
       if (o.q && o.q.length && !o.left) bar(wx, wy - d.hit - 6, 56, 1 - o.q[0].left / U[o.q[0].u].time, '#7fd26a', 6);
       if (o.lvl > 1) badge(wx - HW * d.size * 0.62, wy + 4, String(o.lvl));
+      if (stored(o) >= 15) badge(wx + HW * d.size * 0.55, wy - d.hit * 0.55, String(Math.floor(stored(o))), stored(o) >= storeCap(o) - 1 ? '#ff8a73' : '#f3ead2', '#14201c', 0.85);
     }
   }
   ctx.lineCap = 'round';
@@ -660,7 +805,7 @@ function drawWorld() {
   for (const [, kind, o, wx, wy, flip] of list) {
     if (kind === 0) blit(o.type, wx, wy);
     else if (kind === 2) blit('donjon', wx, wy);
-    else if (kind === 3) { blit('banniere', wx - 14, wy, 0.6); blit(o.units.lancier ? 'lancier' : o.units.archer ? 'archer' : 'catapulte', wx, wy, 1.5, flip); }
+    else if (kind === 3) { blit('banniere', wx - 14, wy, 0.6); blit(o.hero ? 'chevalier' : o.units.lancier ? 'lancier' : o.units.archer ? 'archer' : 'catapulte', wx, wy, 1.5, flip); }
     else if (nodeAlive(o)) blit(o.type, wx, wy);
     else { ctx.globalAlpha = 0.55; blit('tas_bois', wx, wy); ctx.globalAlpha = 1; blit('feu', wx + 10, wy + 6, 0.8); }
   }
@@ -739,6 +884,7 @@ function tap(px, py) {
     return select(hit);
   }
   if (placing) { setGhost(t.i, t.j); return; }
+  if (trader && trader.state === 'stay') { const [wx, wy] = tw(trader.x, trader.y); if (Math.abs(t.wx - wx) < 34 && t.wy < wy + 16 && t.wy > wy - 90) return select(trader); }
   let hit = null;
   const bs = S.b.slice().sort((a, b) => (b.x + b.y) - (a.x + a.y));
   for (const b of bs) {
@@ -763,6 +909,7 @@ function hud() {
     '<div class="chip" title="population"><i class="dot pop"></i>' + popUsed() + '/' + popCap() + '</div>';
   if (armyTotal()) h += '<div class="chip" title="armée au royaume"><i class="dot army"></i>' + sumUnits(S.army) + (S.w.marches.length ? '<small>+' + (armyTotal() - sumUnits(S.army)) + ' en marche</small>' : '') + '</div>';
   if (count('caserne') >= 1) h += '<div class="chip raid' + (raidOn || S.raid.t < 30 ? ' hot' : '') + '">' + (raidOn ? 'Raid en cours · ' + foes.length : 'Raid dans ' + mmss(Math.max(0, S.raid.t))) + '</div>';
+  if (trader && trader.state === 'stay') h += '<button class="chip trade" data-act="trader">Marchand · ' + mmss(trader.t) + '</button>';
   $('#res').innerHTML = h;
   document.querySelectorAll('.bbtn').forEach((el) => {
     const d = B[el.dataset.type];
@@ -774,6 +921,7 @@ function hud() {
 function buildBar() {
   $('#build').innerHTML = BUILD_ORDER.map((t) => '<button class="bbtn" data-type="' + t + '"><img alt="" src="' + SPR[t].thumb + '"><b>' + B[t].name + '</b>' + costHTML(B[t].cost) + '</button>').join('');
 }
+$('#res').addEventListener('click', (e) => { if (e.target.closest('[data-act=trader]') && trader) { if (scene !== 'home') setScene('home'); select(trader); } });
 $('#build').addEventListener('click', (e) => {
   const el = e.target.closest('.bbtn'); if (!el) return;
   startPlacing(el.dataset.type);
@@ -803,7 +951,8 @@ function startPlacing(type) {
 function setGhost(i, j) {
   placing.x = Math.max(0, Math.min(N - 1, i)); placing.y = Math.max(0, Math.min(N - 1, j));
   placing.ok = free(placing.type, placing.x, placing.y);
-  const m = $('#placeMsg'); m.textContent = placing.ok ? B[placing.type].name + ' · touchez une autre tuile pour déplacer' : 'Emplacement occupé';
+  const idle = actors.filter((a) => a.role === 'builder' && !a.job).length;
+  const m = $('#placeMsg'); m.textContent = placing.ok ? B[placing.type].name + ' · ' + (idle ? idle + ' bâtisseur' + (idle > 1 ? 's' : '') + ' libre' + (idle > 1 ? 's' : '') : 'chantier mis en attente : bâtisseurs occupés') : 'Emplacement occupé';
   m.classList.toggle('bad', !placing.ok); $('#placeOk').disabled = !placing.ok;
 }
 function stopPlacing() { placing = null; $('#place').hidden = true; document.querySelectorAll('.bbtn').forEach((el) => el.classList.remove('sel')); }
@@ -815,11 +964,12 @@ $('#placeOk').addEventListener('click', () => {
   pay(d.cost);
   const b = { id: S.nid++, type: placing.type, x: placing.x, y: placing.y, lvl: 1, left: d.time, total: d.time, q: [] };
   S.b.push(b); mark(b, b); repath(); stopPlacing(); hud(); save();
+  if (!actors.some((a) => a.role === 'builder' && !a.job)) toast('Chantier en attente : tous les bâtisseurs sont occupés');
 });
 
 function select(o) {
   sel = o; confirmDemolish = 0;
-  if (o && o.kind === 'node') { pick = {}; for (const u of UNITS) pick[u] = S.army[u]; }
+  if (o && o.kind === 'node') { pick = { hero: heroReady() }; for (const u of UNITS) pick[u] = S.army[u]; }
   refresh();
 }
 function nodePanel(n) {
@@ -836,24 +986,38 @@ function nodePanel(n) {
     h += '<div class="stepper"><button class="btn" data-act="minus" data-u="' + u + '" aria-label="Moins de ' + U[u].plural + '">−</button><span><b>' + pick[u] + '</b>/' + S.army[u] + ' ' + U[u].plural +
       '</span><button class="btn" data-act="plus" data-u="' + u + '" aria-label="Plus de ' + U[u].plural + '">+</button></div>';
   }
-  return h + '</div><div class="acts"><button class="btn primary" data-act="attack"' + (sumUnits(pick) ? '' : ' disabled') + '>Attaquer</button></div>';
+  h += '</div>';
+  if (heroReady()) h += '<div class="acts"><button class="btn toggle' + (pick.hero ? ' on' : '') + '" data-act="hero" aria-pressed="' + !!pick.hero + '">Chevalier niv. ' + S.hero.lvl + '<small>' + (pick.hero ? 'mène l\'armée · +' + Math.round(heroBonus() * 100) + ' % de dégâts' : 'reste au royaume') + '</small></button></div>';
+  else if (heroUnlocked()) h += '<p>Chevalier indisponible (' + (S.hero.away ? 'déjà en expédition' : 'blessé, de retour dans ' + mmss((S.hero.down - Date.now()) / 1000)) + ').</p>';
+  else h += '<p>Donjon niveau 2 : débloque le chevalier, un héros qui mène l\'armée.</p>';
+  return h + '<div class="acts"><button class="btn primary" data-act="attack"' + (sumUnits(pick) ? '' : ' disabled') + '>Attaquer</button></div>';
 }
+const jobText = (b) => (b.up ? 'Amélioration' : 'Construction') + (actors.some((a) => a.job === b.id && a.at) ? ' en cours…' : actors.some((a) => a.job === b.id) ? ' : un bâtisseur est en route…' : ' en attente d\'un bâtisseur libre.');
 function refresh() {
   const el = $('#panel');
-  if (sel && sel.kind !== 'prop' && sel.kind !== 'node' && !S.b.includes(sel)) sel = null;
+  if (sel && sel.kind === 'trader' && sel !== trader) sel = null;
+  if (sel && sel.kind !== 'prop' && sel.kind !== 'node' && sel.kind !== 'trader' && !S.b.includes(sel)) sel = null;
   if (!sel) { el.hidden = true; return; }
   let h = '<button class="x" data-act="close" aria-label="Fermer">×</button>';
   if (sel.kind === 'node') h += nodePanel(sel);
+  else if (sel.kind === 'trader') {
+    h += '<h2>Marchand itinérant</h2><p>Il échange une ressource contre une autre. Repart dans <span id="pstat">' + mmss(Math.max(0, sel.t)) + '</span>.</p><div class="acts">';
+    sel.offers.forEach((o, i) => {
+      h += '<button class="btn" data-act="trade" data-i="' + i + '"' + (o.left && S.res[o.a] >= o.n ? '' : ' disabled') + '><span class="cost"><span><i class="dot ' + o.a + '"></i>' + o.n + '</span><span>→</span><span><i class="dot ' + o.b + '"></i>' + o.m + '</span></span><small>' + (o.left ? 'encore ' + o.left + ' fois' : 'épuisé') + '</small></button>';
+    });
+    h += '</div>';
+  }
   else if (sel.kind === 'prop') {
     const m = M.sprites[sel.type], g = HARVEST[sel.type];
-    h += '<h2>' + m.name + '</h2><p>' + (g ? 'Ressource à récolter.' : 'Décor du village.') + '</p><div class="acts">';
-    h += g ? '<button class="btn primary" data-act="harvest">Récolter ' + costHTML(g).replace('Coût', 'Gain') + '</button>' : '<button class="btn" data-act="harvest">Retirer</button>';
+    h += '<h2>' + m.name + '</h2><p>' + (!g ? 'Décor du village.' : sel.mark ? 'Récolte demandée : un villageois s\'en charge dès qu\'il est libre.' : 'Un villageois peut venir la récolter et rapporter le tout au donjon.') + '</p><div class="acts">';
+    h += !g ? '<button class="btn" data-act="harvest">Retirer</button>' : sel.mark ? '<button class="btn" data-act="unmark">Annuler la récolte</button>'
+      : '<button class="btn primary" data-act="mark">Envoyer un villageois ' + costHTML(g).replace('Coût', 'Gain') + '</button>';
     h += '</div>';
   } else {
     const b = sel, d = B[b.type], busy = b.left > 0;
     h += '<h2>' + d.name + ' · niv. ' + b.lvl + '</h2><p>';
-    if (busy) h += (b.up ? 'Amélioration' : 'Construction') + ' en cours…';
-    else if (d.prod) h += 'Produit ' + Object.keys(d.prod).map((k) => '+' + (d.prod[k] * lvlMul(b)).toFixed(1) + ' ' + RES_NAME[k] + '/s').join(', ') + (d.pop ? ' · population +' + (d.pop + 2 * (b.lvl - 1)) : '') + '.' + (b.type === 'donjon' ? ' Tire sur les assaillants proches.' : '');
+    if (busy) h += '<span id="pstat">' + jobText(b) + '</span>';
+    else if (d.prod) h += 'Produit ' + Object.keys(d.prod).map((k) => '+' + (d.prod[k] * lvlMul(b)).toFixed(1) + ' ' + RES_NAME[k] + '/s').join(', ') + (d.pop ? ' · population +' + (d.pop + 2 * (b.lvl - 1)) : '') + '.' + (b.type === 'donjon' ? ' Tire sur les assaillants proches. ' + builderCount() + ' bâtisseurs' + (heroUnlocked() ? ', chevalier niv. ' + S.hero.lvl + ' (' + S.hero.xp + '/' + 4 * S.hero.lvl + ' xp)' : '') + '.' : ' En réserve : ' + Math.floor(stored(b)) + '/' + storeCap(b) + ', livré au donjon par charrette.');
     else if (d.pop) h += 'Population +' + (d.pop + 2 * (b.lvl - 1)) + '.';
     else if (d.train) h += 'Armée : ' + UNITS.map((u) => S.army[u] + ' ' + U[u].plural).join(', ') + (b.q.length ? ' · file : ' + b.q.length : '') + '.';
     else h += 'Tire des flèches sur les brigands à portée (' + Math.round(10 * lvlMul(b)) + ' dégâts).';
@@ -878,15 +1042,23 @@ $('#panel').addEventListener('click', (e) => {
     const u = el.dataset.u;
     if (act === 'minus') pick[u] = Math.max(0, (pick[u] || 0) - 1);
     else if (act === 'plus') pick[u] = Math.min(S.army[u], (pick[u] || 0) + 1);
+    else if (act === 'hero') pick.hero = !pick.hero;
     else if (act === 'attack') return sendMarch(sel);
     return refresh();
   }
+  if (sel.kind === 'trader') {
+    if (act === 'trade' && doTrade(sel.offers[+el.dataset.i])) { toast('Échange conclu'); save(); }
+    return refresh();
+  }
+  if (act === 'mark' || act === 'unmark') {
+    sel.mark = act === 'mark'; sel.work = 0;
+    S.marks = S.marks.filter((k) => k !== key(sel.x, sel.y)); if (sel.mark) S.marks.push(key(sel.x, sel.y));
+    if (sel.mark && !actors.some((a) => a.role === 'civil' && !a.task && !a.carry)) toast('Tous les villageois sont occupés : récolte mise en attente');
+    refresh(); save(); return;
+  }
   if (act === 'harvest') {
-    const g = HARVEST[sel.type] || {};
-    for (const k in g) S.res[k] += g[k];
-    S.gone.push(key(sel.x, sel.y)); occ.delete(key(sel.x, sel.y)); props.splice(props.indexOf(sel), 1); repath();
-    if (HARVEST[sel.type]) toast('+' + Object.keys(g).map((k) => g[k] + ' ' + RES_NAME[k]).join(', '));
-    select(null); save(); return;
+    if (HARVEST[sel.type]) return; // les ressources se récoltent par un villageois
+    removeProp(sel); save(); return;
   }
   const b = sel;
   if (act === 'up') {
@@ -920,20 +1092,30 @@ $('#factions').addEventListener('click', async (e) => {
   const el = e.target.closest('.sw'); if (!el) return;
   S.faction = el.dataset.c; factionRow(); await loadSprites(); buildBar(); hud(); save();
 });
-// Android : le bouton retour ferme ce qui est ouvert, puis réduit l'application
-const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
-if (capApp) capApp.addListener('backButton', () => {
-  if ($('#report').open) return $('#report').close();
-  if (menu.open) return menu.close();
-  if (placing) return stopPlacing();
-  if (sel) return select(null);
-  if (scene === 'world') return setScene('home');
-  save(); capApp.minimizeApp();
+// PC : flèches ou ZQSD/WASD pour déplacer la carte, +/- pour zoomer, Échap pour fermer, M pour la carte du monde
+const keys = new Set();
+window.addEventListener('keydown', (e) => {
+  if (e.target.closest && e.target.closest('input, textarea')) return;
+  const k = e.key.toLowerCase();
+  if (k === 'escape') { if (placing) stopPlacing(); else if (sel) select(null); return; }
+  if (k === 'm') return setScene(scene === 'home' ? 'world' : 'home');
+  if (k === '+' || k === '=') return zoomAt(vw / 2, vh / 2, 1.15);
+  if (k === '-') return zoomAt(vw / 2, vh / 2, 0.87);
+  if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'z', 'q', 's', 'd', 'w', 'a'].includes(k)) { keys.add(k); if (k.startsWith('arrow')) e.preventDefault(); }
 });
+window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+window.addEventListener('blur', () => keys.clear());
+function keyPan(dt) {
+  if (!keys.size) return;
+  const v = 700 * dt / cam.z, has = (...k) => k.some((x) => keys.has(x));
+  if (has('arrowleft', 'q', 'a')) cam.x -= v; if (has('arrowright', 'd')) cam.x += v;
+  if (has('arrowup', 'z', 'w')) cam.y -= v; if (has('arrowdown', 's')) cam.y += v;
+  clampCam();
+}
 let resetArmed = false;
 $('#resetBtn').addEventListener('click', () => {
   if (!resetArmed) { resetArmed = true; $('#resetBtn').textContent = 'Tout effacer ?'; setTimeout(() => { resetArmed = false; $('#resetBtn').textContent = 'Nouvelle partie'; }, 3000); return; }
-  const f = S.faction; S = newState(); S.faction = f; actors = []; foes = []; shots = []; raidOn = false; sel = null; placing = null; $('#place').hidden = true;
+  const f = S.faction; S = newState(); S.faction = f; actors = []; foes = []; shots = []; raidOn = false; trader = null; sel = null; placing = null; $('#place').hidden = true;
   camSaved.home = camSaved.world = null;
   buildWorld(); buildGround(); genWorld(); syncActors(); setScene('home'); centerCam(); showQuest(); refresh(); hud(); save(); menu.close();
 });
@@ -947,8 +1129,15 @@ function centerCam() {
 let last = 0, hudT = 0, saveT = 0;
 function frame(t) {
   const dt = Math.min(0.25, (t - last) / 1000 || 0); last = t;
-  tick(dt); fight(dt); moveActors(dt); draw();
-  hudT += dt; if (hudT > 0.3) { hudT = 0; hud(); if (sel && sel.kind === 'node' && !nodeAlive(sel)) refresh(); }
+  if (!TEST) { tick(dt); fight(dt); moveActors(dt); }
+  keyPan(dt); draw();
+  hudT += dt;
+  if (hudT > 0.3) {
+    hudT = 0; hud();
+    if (sel && sel.kind === 'node' && !nodeAlive(sel)) refresh();
+    const ps = document.getElementById('pstat'); // texte vivant du panneau, sans le reconstruire
+    if (ps && sel) ps.textContent = sel.kind === 'trader' ? mmss(Math.max(0, sel.t)) : sel.left > 0 ? jobText(sel) : ps.textContent;
+  }
   saveT += dt; if (saveT > 10) { saveT = 0; save(); }
   requestAnimationFrame(frame);
 }
@@ -972,7 +1161,26 @@ async function start() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) save(); else last = performance.now(); });
   window.addEventListener('pagehide', save);
   requestAnimationFrame(frame);
-  window.__roe = { S: () => S, actors: () => actors, occ: () => occ, W: () => W, cam, startPlacing, select, toTile, setScene, startRaid, foes: () => foes, sync: syncActors }; // pour les tests
+  window.__roe = { // crochets pour tests/scenarios.js
+    S: () => S, W: () => W, actors: () => actors, foes: () => foes, props: () => props, occ: () => occ, trader: () => trader,
+    B, U, N, key, cam, toTile, select, setScene, startRaid, spawnTrader, doTrade, sendMarch, migrate, draw, storeCap, stored, builderCount,
+    sync: syncActors, pick: (p) => { pick = p; },
+    sim(sec, each) { for (let t = 0; t < sec; t += 0.1) { tick(0.1); fight(0.1); moveActors(0.1); if (each && each() === false) return; } },
+    reset(seed) {
+      S = newState(); S.seed = seed; S.raid.t = 1e9; S.trade.t = 1e9;
+      actors = []; foes = []; shots = []; raidOn = false; trader = null; sel = null; placing = null; scene = 'home';
+      buildWorld(); buildGround(); genWorld(); syncActors();
+    },
+    place(type, done) { // pose un bâtiment sur la première tuile libre près du donjon
+      for (let r = 2; r < 9; r++) for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) if (free(type, 11 + i, 11 + j)) {
+        const d = B[type], b = { id: S.nid++, type, x: 11 + i, y: 11 + j, lvl: 1, left: done ? 0 : d.time, total: d.time, q: [] };
+        S.b.push(b); mark(b, b); repath(); if (done) syncActors();
+        return b;
+      }
+      return null;
+    },
+  };
+  if (TEST) { const sc = document.createElement('script'); sc.src = 'tests/scenarios.js'; document.body.appendChild(sc); }
 }
 start();
 })();

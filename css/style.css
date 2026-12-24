@@ -95,3 +95,8 @@ body.world #panel { bottom: calc(14px + var(--sb)); }
 #report dt { color: var(--muted); } #report dd { margin: 0; font-weight: 600; }
 #report .cost { justify-content: flex-start; font-size: 14px; }
 @media (max-width: 520px) { .icon.wide span { display: none; } .icon.wide { width: 48px; padding: 0; justify-content: center; } }
+
+/* métiers : marchand, héros */
+button.chip { font: inherit; font-weight: 700; font-size: 13px; color: #1b1608; background: var(--gold); border-color: #14201c; pointer-events: auto; padding-left: 11px; min-height: 32px; }
+.btn.toggle.on { border-color: var(--gold); background: #4a4326; }
+#panel .cost span { align-items: center; }

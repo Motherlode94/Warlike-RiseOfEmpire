@@ -2,7 +2,7 @@
 """Génère les sprites SVG isométriques (bâtiments, véhicules, props) du kit de départ.
 
 Usage : python3 tools/gen_assets.py
-Sortie : www/assets/sprites/*.svg + www/assets/manifest.json + manifest.js
+Sortie : assets/sprites/*.svg + assets/manifest.json + assets/manifest.js
 
 Projection : 2:1 (une tuile = losange 128 x 64 px). Monde en px :
 ecran_x = ox + (x - y) ; ecran_y = oy + (x + y) / 2 - z. Une tuile couvre x, y dans [-32, 32].
@@ -13,7 +13,7 @@ import math
 import os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(ROOT, 'www', 'assets', 'sprites')
+OUT = os.path.join(ROOT, 'assets', 'sprites')
 
 INK = '#14201c'
 FACTION = '#c8452f'
@@ -702,9 +702,9 @@ def main():
             f.write(s.svg())
         manifest['sprites'][sid] = {'file': sid + '.svg', 'cat': cat, 'name': name, 'role': role,
                                     'w': s.w, 'h': s.h, 'ax': s.ox, 'ay': s.oy, 'size': size}
-    with open(os.path.join(ROOT, 'www', 'assets', 'manifest.json'), 'w', encoding='utf-8') as f:
+    with open(os.path.join(ROOT, 'assets', 'manifest.json'), 'w', encoding='utf-8') as f:
         json.dump(manifest, f, ensure_ascii=False, indent=1)
-    with open(os.path.join(ROOT, 'www', 'assets', 'manifest.js'), 'w', encoding='utf-8') as f:
+    with open(os.path.join(ROOT, 'assets', 'manifest.js'), 'w', encoding='utf-8') as f:
         f.write('window.MANIFEST = ' + json.dumps(manifest, ensure_ascii=False) + ';\n')
     print('%d sprites generes' % len(CATALOG))
 
