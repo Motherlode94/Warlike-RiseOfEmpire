@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { certifier, texte } from '../src/certif.js';
 
 const PORT = 8799, TOKEN = 'jeton-local-' + Math.random().toString(36).slice(2).padEnd(24, 'x'); // jeton jetable, jamais écrit sur disque
-const dev = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--var', 'DIAG_TOKEN:' + TOKEN, '--log-level', 'error'], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CI: '1' } });
+const dev = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--var', 'DIAG_TOKEN:' + TOKEN, '--log-level', 'error'], { detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CI: '1' } });
 let logs = ''; dev.stdout.on('data', (d) => { logs += d; }); dev.stderr.on('data', (d) => { logs += d; });
 const base = 'http://127.0.0.1:' + PORT;
 const call = async (op, body, tok) => {
@@ -13,6 +13,7 @@ const call = async (op, body, tok) => {
   const r = await fetch(base + '/diag/' + op, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + (tok === undefined ? TOKEN : tok) }, body: JSON.stringify(body || {}) });
   return { status: r.status, ms: performance.now() - t0, ...(await r.json().catch(() => ({}))) };
 };
+try { await fetch(base + '/'); console.error('le port ' + PORT + ' répond déjà : un Worker local d\'un passage précédent tourne encore, arrêtez-le'); process.kill(-dev.pid, 'SIGTERM'); process.exit(1); } catch (e) { /* port libre : attendu */ }
 const pret = async () => {
   for (let i = 0; i < 120; i++) { let ok = false; try { ok = (await fetch(base + '/')).ok; } catch (e) { ok = false; } if (ok) return; await new Promise((r) => setTimeout(r, 500)); }
   throw new Error('le Worker local ne démarre pas\n' + logs);
@@ -48,4 +49,5 @@ async function main() {
 }
 let code = 1;
 try { await main(); code = 0; } catch (e) { console.error(String((e && e.stack) || e)); }
-dev.kill('SIGTERM'); setTimeout(() => process.exit(code), 500);
+try { process.kill(-dev.pid, 'SIGTERM'); } catch (e) { dev.kill('SIGTERM'); } // tout le groupe : un Worker local oublié répondrait au passage suivant avec un autre jeton
+setTimeout(() => process.exit(code), 800);
