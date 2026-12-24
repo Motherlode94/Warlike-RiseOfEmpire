@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
-"""Aperçu de développement : assemble le jeu en un seul fichier HTML, dist/rise-of-empire.html.
-
-Le produit est l'application Android ; ce fichier sert seulement à tester vite sans compiler."""
+"""Assemble le jeu en un seul fichier HTML autonome : dist/rise-of-empire.html (partage, test rapide sur téléphone)."""
 import json
 import os
 import re

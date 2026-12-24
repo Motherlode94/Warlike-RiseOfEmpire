@@ -1,5 +1,5 @@
 /* Warlike – Rise of Empire · prototype 0.3
- * Jeu de stratégie/gestion isométrique pour Android (WebView Capacitor, projet natif dans android/).
+ * Jeu de stratégie/gestion isométrique pour écran tactile : navigateur et Android (projet natif Capacitor dans android/).
  * Aucune dépendance : canvas 2D + DOM. Les sprites viennent de www/assets (tools/gen_assets.py).
  * Deux scènes : le royaume (construction, raids en temps réel) et la carte du monde (expéditions).
  */

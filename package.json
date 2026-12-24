@@ -2,7 +2,7 @@
   "name": "warlike-rise-of-empire",
   "version": "0.1.0",
   "private": true,
-  "description": "Jeu de stratégie/gestion isométrique tactile pour Android",
+  "description": "Jeu de stratégie/gestion isométrique tactile (web + Android)",
   "scripts": {
     "assets": "python3 tools/gen_assets.py",
     "serve": "python3 -m http.server 8080 --directory www",
