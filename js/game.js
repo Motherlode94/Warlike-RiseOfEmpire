@@ -251,6 +251,17 @@ function buildWorld() {
       props.push(p); occ.set(k, p);
     }
   }
+  // Sur une carte sur vingt environ, arbres et rochers coupaient le royaume de la base adverse : aucune armée ne passait.
+  // Un passage est alors ouvert le long du plus court trajet, en retirant seulement arbres et rochers (jamais baies ni filons).
+  const de = [PC[0] + 1, PC[1] + 3], vers = [EC[0] - 2, EC[1] - 2];
+  if (!findPath(de[0], de[1], vers[0], vers[1], false)) {
+    const prev = new Int16Array(N * N).fill(-1), q = [key(de[0], de[1])], but = key(vers[0], vers[1]); prev[q[0]] = q[0];
+    for (let h = 0; h < q.length && prev[but] < 0; h++) {
+      const x = (q[h] / N) | 0, y = q[h] % N;
+      for (const [dx, dy] of DIRS) { const nx = x + dx, ny = y + dy, nk = key(nx, ny); if (!inMap(nx, ny) || prev[nk] >= 0) continue; const o = occ.get(nk); if (o && !['sapin', 'chene', 'rocher'].includes(o.type)) continue; prev[nk] = q[h]; q.push(nk); }
+    }
+    for (let k = but; prev[k] >= 0 && k !== q[0]; k = prev[k]) { const o = occ.get(k); if (o) { occ.delete(k); props.splice(props.indexOf(o), 1); } }
+  }
   for (const b of S.b) mark(b, b);
   if (S.foe) for (const b of S.foe.b) { b.kind = 'fb'; mark(b, b); }
   explored = new Uint8Array(N * N); visible = new Uint8Array(N * N);
