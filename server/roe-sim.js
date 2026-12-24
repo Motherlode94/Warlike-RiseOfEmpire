@@ -2208,7 +2208,7 @@ async function start() {
       return null;
     },
   };
-  if (!TEST && !HEADLESS && /[?&]connecte\b/.test(location.search)) { const sc = document.createElement('script'); sc.src = 'js/connecte.js'; document.body.appendChild(sc); } // mode connecté expérimental : jamais chargé sans ce paramètre
+  if (!TEST && !HEADLESS && (/[?&]connecte\b/.test(location.search) || /^#warlike_app_code=/.test(location.hash))) { /* le second cas : retour de la connexion par compte WarLike */ const sc = document.createElement('script'); sc.src = 'js/connecte.js'; document.body.appendChild(sc); } // mode connecté expérimental : jamais chargé sans ce paramètre
   if (TEST && !HEADLESS) { const sc = document.createElement('script'); sc.src = DUEL ? 'tests/duel.js' : 'tests/scenarios.js'; document.body.appendChild(sc); }
 }
 window.__roeReady = start();

@@ -20,6 +20,6 @@ Règles permanentes : navigateur seulement (PC, Android, tablette, même priorit
 | INT.01 Couche API, modes séparés | `js/connecte.js`, chargé seulement avec `?connecte` ; royaumes d'essai seulement | |
 | INT.02 Synchronisation | ressources, constructions, recrutement, recherches, âges, marchand, expéditions, chevalier, assauts, trophées, boucliers, objectifs, primes de combat, pertes aux raids ; réalignement des bâtiments et des unités | simulation des raids côté serveur (aujourd'hui bornés, pas rejoués) |
 | INT.03 Résilience | reconnexion, conflits de version, lots idempotents, reprise après fermeture, file d'attente, serveur indisponible, pas de duplication | |
-| INT.04 Identité | code de testeur, jeton personnel, aucun jeton de diagnostic dans le client | comptes WarLike Server : demande une modification de WarLike Server, en attente d'autorisation |
+| INT.04 Identité | code de testeur, jeton personnel, aucun jeton de diagnostic dans le client | connexion par compte WarLike : code prêt côté jeu (fermé) et côté WarLike Server (branche `rise-of-empire-access`, non fusionnée) ; reste la mise en production de WarLike Server, sur décision du propriétaire |
 | INT.05 Interface | pastille (état, attente, trophées, bouclier) et panneau (liaison, royaume officiel, journal) | |
 | INT.06 Certification | non-régression automatique : dix suites, dont 49 contrôles de parcours en navigateur | charge mixte et quotas sur Cloudflare ; appareils réels |

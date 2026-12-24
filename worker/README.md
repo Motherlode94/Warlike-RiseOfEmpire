@@ -178,3 +178,11 @@ Les comptes WarLike Server remplaceront le code de testeur avant toute ouverture
 `/jeu/ouvrir` accepte `entrainement` (niveau 1 à 4) à la place de `cible` : pas de royaume pillé, pas de trophée, pas de bouclier, butin fixé par le niveau, dix minutes entre deux assauts du même niveau. `hero: true` emmène le chevalier s'il est au royaume. `/jeu/etat` renvoie aussi les cinq derniers pillages subis.
 
 `/diag/doter` (jeton de diagnostic) donne des ressources, des troupes ou un âge à un royaume d'essai, pour les essais automatiques ; l'opération est inscrite au grand livre.
+
+### Connexion par compte WarLike (préparée, fermée par défaut)
+
+`POST /jeu/compte` reçoit le bearer que le navigateur a obtenu de WarLike Server (parcours PKCE, application `riseofempire`). Le Worker le vérifie lui-même par `GET /api/riseofempire/me`, sans entête Origin, puis l'oublie : il n'est ni gardé ni journalisé. Le royaume est rattaché à l'empreinte de l'identifiant du compte ; une nouvelle connexion du même compte retrouve le même royaume et reçoit un jeton de plus (cinq appareils au plus). `POST /jeu/acces` dit ce qui est ouvert (code de testeur, comptes).
+
+La route répond 503 tant que la variable `COMPTES_URL` n'est pas posée. Seule `https://warlike-server.pages.dev` est admise (ou un poste local pour les essais). À n'ouvrir qu'après la mise en production, côté WarLike Server, de la branche `rise-of-empire-access` et de sa migration 0020.
+
+Essai : `python3 tests/connecte_compte_e2e.py` (11 contrôles) contre un faux serveur de comptes local qui applique le même contrat. Ce n'est pas un essai contre WarLike Server.

@@ -19,6 +19,9 @@ function cors(req) {
   const o = req.headers.get('origin') || '';
   return ORIGINES.some((r) => r.test(o)) ? { 'access-control-allow-origin': o, 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'authorization, content-type', 'access-control-max-age': '86400', vary: 'origin' } : {};
 }
+// Comptes WarLike Server : adresse fixée par la variable COMPTES_URL. Seul le serveur de comptes officiel est admis
+// (ou un poste local pour les essais) : un bearer de joueur ne doit jamais partir ailleurs.
+const comptesUrl = (env) => (typeof env.COMPTES_URL === 'string' && /^(https:\/\/warlike-server\.pages\.dev|http:\/\/127\.0\.0\.1:\d+)$/.test(env.COMPTES_URL) ? env.COMPTES_URL : '');
 async function jeu(req, env, url) {
   const entetes = cors(req), rep = (d, s) => Response.json(d, { status: s, headers: { 'cache-control': 'no-store', ...entetes } });
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: entetes });
@@ -27,12 +30,24 @@ async function jeu(req, env, url) {
   const h = new Headers({ 'content-type': 'application/json' }), auth = req.headers.get('authorization');
   if (auth) h.set('authorization', auth);
   let corps = await req.text();
+  if (url.pathname === '/jeu/acces') return rep({ code: !!(env.CODE_TESTEUR && env.CODE_TESTEUR.length >= 12), comptes: !!comptesUrl(env) }, 200); // ce qui est ouvert : rien de secret
+  if (url.pathname === '/jeu/compte') { // connexion par compte WarLike : le bearer est vérifié auprès de WarLike Server, puis oublié
+    const base = comptesUrl(env); if (!base) return rep({ error: 'connexion par compte WarLike fermée' }, 503);
+    let b = {}; try { b = JSON.parse(corps); } catch (e) { return rep({ error: 'requête illisible' }, 400); }
+    if (typeof b.bearer !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(b.bearer)) return rep({ error: 'session WarLike illisible' }, 400);
+    let moi = null;
+    try { const r = await fetch(base + '/api/riseofempire/me', { headers: { authorization: 'Bearer ' + b.bearer }, redirect: 'manual' }); /* une redirection n'est jamais suivie : le bearer ne quitte pas le serveur de comptes */ if (r.status === 200) moi = await r.json(); else if (r.status === 401 || r.status === 403) return rep({ error: 'compte WarLike refusé : session expirée, ou accès au jeu non accordé' }, 401); }
+    catch (e) { moi = null; }
+    if (!moi || moi.app !== 'riseofempire' || moi.role !== 'player' || typeof moi.userId !== 'string' || !moi.userId || moi.userId.length > 80) return rep({ error: 'serveur de comptes WarLike indisponible' }, 503);
+    corps = JSON.stringify({ nom: typeof moi.displayName === 'string' ? moi.displayName : '' }); h.delete('authorization'); h.set('x-roe-compte', moi.userId); // le bearer ne va pas plus loin
+  }
   if (url.pathname === '/jeu/inscrire') { // le code de testeur est vérifié ici, puis retiré de la requête
     if (!env.CODE_TESTEUR || env.CODE_TESTEUR.length < 12) return rep({ error: 'inscriptions fermées : le secret CODE_TESTEUR n\'est pas configuré' }, 503);
     let b = {}; try { b = JSON.parse(corps); } catch (e) { return rep({ error: 'requête illisible' }, 400); }
     if (typeof b.code !== 'string' || !(await same(b.code, env.CODE_TESTEUR))) return rep({ error: 'code de testeur refusé' }, 401);
     delete b.code; corps = JSON.stringify(b); h.set('x-roe-code-valide', '1');
   }
+  // x-roe-code-valide et x-roe-compte ne viennent jamais du navigateur : les entêtes transmis sont reconstruits ici
   try {
     const r = await env.MONDE.get(env.MONDE.idFromName('monde-essai')).fetch(new Request(url, { method: 'POST', headers: h, body: corps }));
     return new Response(r.body, { status: r.status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...entetes } });

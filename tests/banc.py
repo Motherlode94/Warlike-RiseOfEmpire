@@ -25,10 +25,10 @@ def diag(op, corps):  # opération de diagnostic sur le Worker local (jeton loca
     req = urllib.request.Request(API + '/diag/' + op, data=json.dumps(corps).encode(), headers={'content-type': 'application/json', 'authorization': 'Bearer ' + DIAG})
     return json.loads(urllib.request.urlopen(req, timeout=20).read())
 
-def demarrer():
+def demarrer(comptes=None):  # comptes : adresse d'un faux serveur de comptes, pour l'essai de connexion par compte WarLike
     env = dict(os.environ, WRANGLER_SEND_METRICS='false', CI='1')
     procs = [subprocess.Popen(['node', 'tools/serve.mjs', '8765'], cwd=RACINE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True),
-             subprocess.Popen(['npx', 'wrangler', 'dev', '--port', '8799', '--var', 'DIAG_TOKEN:' + DIAG, '--var', 'CODE_TESTEUR:' + CODE, '--log-level', 'error'], cwd=os.path.join(RACINE, 'worker'), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)]
+             subprocess.Popen(['npx', 'wrangler', 'dev', '--port', '8799', '--var', 'DIAG_TOKEN:' + DIAG, '--var', 'CODE_TESTEUR:' + CODE] + (['--var', 'COMPTES_URL:' + comptes] if comptes else []) + ['--log-level', 'error'], cwd=os.path.join(RACINE, 'worker'), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)]
     attendre(JEU + '/'); attendre(API + '/')
     return procs
 

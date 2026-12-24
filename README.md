@@ -144,7 +144,7 @@ Ce que le serveur décide en mode connecté :
 
 Réalignement : quand plus aucune commande n'attend, l'écran est comparé à l'état officiel. Les bâtiments manquants sont ajoutés, ceux en trop retirés, les unités en trop retirées, sans déplacer le reste. Le royaume n'est rebâti en entier qu'à la première ouverture sur un appareil.
 
-Limites connues : le serveur ne simule pas les combats du royaume (raids, ennemis), il borne ce qu'ils rapportent ; cinq objectifs sur douze ne sont pas vérifiables par lui ; un royaume d'entraînement peut être attaqué toutes les dix minutes ; les comptes WarLike Server ne sont pas encore branchés (identité par code de testeur).
+Limites connues : le serveur ne simule pas les combats du royaume (raids, ennemis), il borne ce qu'ils rapportent ; cinq objectifs sur douze ne sont pas vérifiables par lui ; un royaume d'entraînement peut être attaqué toutes les dix minutes ; la connexion par compte WarLike est prête des deux côtés mais fermée : elle attend la mise en production de la modification de WarLike Server (identité par code de testeur d'ici là).
 
 Essais de bout en bout dans un navigateur réel, profils PC, téléphone Android et tablette émulés : `python3 tests/connecte_e2e.py` (liaison, 25 contrôles) et `python3 tests/connecte_jeu_e2e.py` (jeu, 24 contrôles).
 

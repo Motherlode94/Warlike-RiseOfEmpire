@@ -19,7 +19,8 @@ if (!opt.has('--sans-audit')) suites.push(['Worker : audit des dépendances', 'n
 if (!opt.has('--rapide')) suites.push(
   ['Navigateur : scénarios du jeu et duel', 'python3', ['tests/jeu_e2e.py'], racine],
   ['Navigateur : mode connecté, liaison', 'python3', ['tests/connecte_e2e.py'], racine],
-  ['Navigateur : mode connecté, jeu', 'python3', ['tests/connecte_jeu_e2e.py'], racine]);
+  ['Navigateur : mode connecté, jeu', 'python3', ['tests/connecte_jeu_e2e.py'], racine],
+  ['Navigateur : mode connecté, comptes WarLike (faux serveur de comptes)', 'python3', ['tests/connecte_compte_e2e.py'], racine]);
 
 const bilan = [];
 for (const [nom, cmd, args, cwd] of suites) {

@@ -12,10 +12,18 @@
 (() => {
 'use strict';
 const R = window.__roe; if (!R || !R.lier) return;
-const param = new URLSearchParams(location.search), POSTE = ['localhost', '127.0.0.1'].includes(location.hostname);
+const POSTE = ['localhost', '127.0.0.1'].includes(location.hostname);
+if (POSTE && !location.search && /^#warlike_app_code=/.test(location.hash)) { // poste de développement seulement : le retour de connexion reprend les adresses d'essai du départ
+  let p = null; try { p = JSON.parse(sessionStorage.getItem('warlike-pkce:riseofempire')); } catch (e) { /* ignore */ }
+  if (p && typeof p.retour === 'string' && p.retour.startsWith('?')) { location.replace(location.pathname + p.retour + location.hash); return; }
+}
+const param = new URLSearchParams(location.search);
 // Le serveur est fixe. Une autre adresse n'est acceptée que sur un poste de développement, jamais sur le site public :
 // sinon un lien piégé pourrait envoyer le jeton du joueur ailleurs.
 const BASE = POSTE && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(param.get('serveur') || '') ? param.get('serveur') : 'https://warlike-riseofempire-runtime.warlikeofficiel.workers.dev';
+// Serveur de comptes WarLike : fixe lui aussi, sauf sur un poste de développement.
+const COMPTES = POSTE && /^http:\/\/127\.0\.0\.1:\d+$/.test(param.get('comptes') || '') ? param.get('comptes') : 'https://warlike-server.pages.dev';
+const K_PKCE = 'warlike-pkce:riseofempire';
 const K_ID = 'warlike-roe-connecte', K_FILE = 'warlike-roe-connecte-file';
 const RES = ['food', 'wood', 'stone', 'gold'], NOM_RES = { food: 'nourriture', wood: 'bois', stone: 'pierre', gold: 'or' };
 const AUTO = 20000; // au plus une déclaration automatique (récolte, primes, effectifs) toutes les 20 s : le quota gratuit du serveur est compté
@@ -193,6 +201,37 @@ async function pousser(force) {
   } finally { L.envoi = false; peindre(); }
 }
 
+// ------------------------------------------------------------------ comptes WarLike (PKCE, contrat commun de WarLike Server)
+// Le mot de passe ne passe jamais par le jeu. Le bearer WarLike reste en mémoire le temps de rattacher le royaume, puis il est révoqué.
+const b64 = (o) => btoa(String.fromCharCode(...new Uint8Array(o))).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+const hasard = () => b64(crypto.getRandomValues(new Uint8Array(32)));
+let acces = null, compteMsg = '';
+async function lireAcces() { const r = await api.appel('acces', {}); acces = r.status === 200 ? { code: !!r.code, comptes: !!r.comptes } : { code: true, comptes: false }; return acces; }
+async function compteDepart() { // part vers la page de consentement de WarLike Server
+  const verifier = hasard(), state = hasard(), challenge = b64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+  sessionStorage.setItem(K_PKCE, JSON.stringify({ verifier, state, cree: Date.now(), comptes: COMPTES, retour: location.search }));
+  location.assign(COMPTES + '/connect/riseofempire?challenge=' + encodeURIComponent(challenge) + '&state=' + encodeURIComponent(state));
+}
+async function compteRetour() { // au retour : échange du code, rattachement du royaume, révocation de la session WarLike
+  const f = new URLSearchParams(location.hash.slice(1)); if (!f.has('warlike_app_code')) return false;
+  let p = null; try { p = JSON.parse(sessionStorage.getItem(K_PKCE)); } catch (e) { /* ignore */ }
+  sessionStorage.removeItem(K_PKCE);
+  history.replaceState(null, '', location.pathname + (p && /[?&]connecte\b/.test(p.retour || '') ? p.retour : '?connecte')); // le code quitte l'historique avant tout appel réseau
+  if (!p || f.get('app') !== 'riseofempire' || f.get('state') !== p.state || p.comptes !== COMPTES || Date.now() - p.cree > 600000 || p.cree > Date.now()) { compteMsg = 'Connexion WarLike expirée ou invalide : recommencez.'; return true; }
+  const wls = async (chemin, corps, bearer) => { try { const r = await fetch(COMPTES + '/api/riseofempire' + chemin, { method: 'POST', credentials: 'omit', redirect: 'error', cache: 'no-store', headers: { 'content-type': 'application/json', ...(bearer ? { authorization: 'Bearer ' + bearer } : {}) }, body: JSON.stringify(corps) }); return { ...(await r.json().catch(() => ({}))), status: r.status }; } catch (e) { return { status: 0 }; } };
+  const s = await wls('/exchange', { code: f.get('warlike_app_code'), verifier: p.verifier });
+  if (s.status !== 200 || typeof s.token !== 'string') { compteMsg = s.status === 0 ? 'Serveur de comptes WarLike injoignable : réessayez.' : 'Connexion WarLike refusée : recommencez.'; return true; }
+  const r = await api.appel('compte', { bearer: s.token });
+  wls('/revoke', {}, s.token); // le jeu a son propre jeton : la session WarLike n'est plus utile
+  if (r.status === 200 && r.id && r.jeton && etatValide(r.etat)) {
+    const autre = !L.moi || L.moi.id !== r.id;
+    L.moi = { id: r.id, jeton: r.jeton, nom: r.nom, compte: true }; ecrire(K_ID, L.moi);
+    if (autre) { L.file = []; for (const k of RES) { L.recolte[k] = 0; L.pertes[k] = 0; } L.or = 0; garder(); try { localStorage.setItem(R.keys.SAVE_KEY + '-serveur', ''); localStorage.setItem(R.keys.BAK_KEY + '-serveur', ''); } catch (e) { /* ignore */ } }
+    ecrire(K_ID + '-actif', true); R.toast(r.nouveau ? 'Compte WarLike relié : royaume créé' : 'Compte WarLike relié : royaume retrouvé');
+  } else compteMsg = r.status === 401 ? 'Compte WarLike refusé : l\'accès au jeu ne vous a pas été accordé.' : r.status === 503 ? 'La connexion par compte WarLike est fermée pour l\'instant.' : r.status === 429 ? 'Nombre maximal de joueurs de test atteint.' : 'Rattachement du royaume impossible : réessayez.';
+  return true;
+}
+
 // ------------------------------------------------------------------ 5. interface
 const $ = (q) => document.querySelector(q);
 const style = document.createElement('style');
@@ -223,14 +262,16 @@ function detail() {
   const etat = btn.dataset.etat;
   if (!L.moi) {
     dlg.innerHTML = '<h2>Mode connecté expérimental</h2><p class="muted">Version 0.10.0 expérimentale, réservée aux testeurs. Le serveur valide chaque action et garde le royaume officiel. Un royaume neuf est créé ; vos royaumes hors ligne et en ligne ne sont pas touchés.</p>' +
+      (acces && acces.comptes ? '<h3>Avec un compte WarLike</h3><p class="muted">Le mot de passe se saisit sur WarLike Server, jamais ici. Le royaume est rattaché au compte et se retrouve sur vos autres appareils.</p><div class="row"><button class="btn primary" data-l="compte">Se connecter avec WarLike</button></div><h3>Avec un code de testeur</h3>' : '') +
       '<label for="lienCode">Code de testeur</label><input id="lienCode" type="password" autocomplete="off"><label for="lienNom">Nom du royaume</label><input id="lienNom" maxlength="20">' +
-      '<p id="lienMsg" class="muted"></p><div class="row"><button class="btn ghost" data-l="fermer">Fermer</button><button class="btn primary" data-l="inscrire">Créer le royaume</button></div>';
+      '<p id="lienMsg" class="muted">' + esc(compteMsg) + '</p><div class="row"><button class="btn ghost" data-l="fermer">Fermer</button><button class="btn primary" data-l="inscrire">Créer le royaume</button></div>';
+    if (!acces) lireAcces().then(() => { if (dlg.open && !L.moi) detail(); });
     return;
   }
   const e = L.officiel, b = bouclier();
   dlg.innerHTML = '<h2>' + esc(L.moi.nom) + '</h2><p class="muted">' + (L.actif ? 'Mode connecté : le serveur fait foi.' : 'Mode local : rien n\'est envoyé, le royaume connecté attend.') + '</p>' +
     '<h3>Liaison</h3><dl><dt>État</dt><dd id="lienEtat">' + etat + (etat === 'hors ligne' ? ' · nouvel essai ' + (L.prochain > Date.now() ? 'dans ' + Math.ceil((L.prochain - Date.now()) / 1000) + ' s' : 'imminent') : '') + '</dd>' +
-    '<dt>Dernière synchronisation</dt><dd>' + il(L.dernier) + '</dd><dt>Commandes en attente</dt><dd id="lienAttente">' + L.file.length + '</dd><dt>Conflits résolus</dt><dd>' + L.conflits + '</dd></dl>' +
+    '<dt>Identité</dt><dd>' + (L.moi.compte ? 'compte WarLike' : 'code de testeur') + '</dd><dt>Dernière synchronisation</dt><dd>' + il(L.dernier) + '</dd><dt>Commandes en attente</dt><dd id="lienAttente">' + L.file.length + '</dd><dt>Conflits résolus</dt><dd>' + L.conflits + '</dd></dl>' +
     (L.file.length ? '<ul id="lienFile">' + L.file.slice(0, 6).map((l) => '<li>' + esc(nomCmd(l.cmds[0])) + '</li>').join('') + (L.file.length > 6 ? '<li>et ' + (L.file.length - 6) + ' autres</li>' : '') + '</ul>' : '') +
     (e ? '<h3>Royaume officiel</h3><dl><dt>Trophées</dt><dd id="lienTrophees">' + (L.extra.trophees || 0) + '</dd><dt>Bouclier</dt><dd id="lienBouclier">' + (b > 0 ? 'actif encore ' + duree(b) + ' : personne ne peut vous attaquer' : 'aucun : votre royaume peut être attaqué') + '</dd>' +
       '<dt>Chevalier</dt><dd>' + (e.age < 2 ? 'disponible à l\'âge II' : 'niveau ' + e.heros.niv + ' · ' + e.heros.xp + ' / ' + 4 * e.heros.niv + ' xp' + (e.heros.parti ? ' · en campagne' : '')) + '</dd>' +
@@ -244,6 +285,7 @@ dlg.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-l]'); if (!el) return;
   const a = el.dataset.l;
   if (a === 'fermer') return dlg.close();
+  if (a === 'compte') { el.disabled = true; return compteDepart(); }
   if (a === 'sync') { L.officiel = null; L.prochain = 0; await pousser(true); return detail(); }
   if (a === 'local') { activer(false); return detail(); }
   if (a === 'connecter') { activer(true); return detail(); }
@@ -278,5 +320,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { L.
 window.addEventListener('pagehide', garder);
 setInterval(() => { pousser(); peindre(); }, 4000);
 window.__lien = { L, api, pousser, activer, peindre, lien };
-if (L.moi && lire(K_ID + '-actif') !== false) activer(true); else peindre();
+compteRetour().then((retour) => {
+  if (L.moi && lire(K_ID + '-actif') !== false) activer(true); else peindre();
+  if (retour && compteMsg) { detail(); if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', ''); }
+});
 })();

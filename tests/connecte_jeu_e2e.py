@@ -7,7 +7,9 @@ from playwright.async_api import async_playwright
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from banc import *
 
+import secrets
 bilan = Bilan(); verifie = bilan.verifie
+SUF = secrets.token_hex(2); ATT, DEF = 'Attaquant ' + SUF, 'Defenseur ' + SUF  # le stockage local du Worker survit d'un passage à l'autre : chaque passage a ses propres royaumes
 RES = ['food', 'wood', 'stone', 'gold']
 OFF = '({ res: L.officiel.res, u: L.officiel.unites, v: L.v, heros: L.officiel.heros, quete: L.officiel.quete || 0, marches: (L.officiel.marches || []).length, assaut: !!L.officiel.assaut, trophees: L.extra.trophees || 0, bouclier: (L.extra.bouclier || 0) > Date.now() })'
 ECRAN = "({ res: Object.fromEntries(['food', 'wood', 'stone', 'gold'].map((k) => [k, Math.floor(R.S().res[k])])), u: R.compte(), heros: R.S().hero })"
@@ -30,8 +32,8 @@ async def main():
         erreurs = []
         async def page():
             ctx = await nav.new_context(); pg = await ctx.new_page(); pg.on('pageerror', lambda e: erreurs.append(str(e))); return ctx, pg
-        ca, a = await page(); await pret(a); await inscrire(a, 'Attaquant')
-        cd, d = await page(); await pret(d); await inscrire(d, 'Defenseur')
+        ca, a = await page(); await pret(a); await inscrire(a, ATT)
+        cd, d = await page(); await pret(d); await inscrire(d, DEF)
         ida, idd = await L(a, 'L.moi.id'), await L(d, 'L.moi.id')
         await a.evaluate("(() => { const s = __roe.S(); s.raid.t = 1e9; s.trade.t = 1e9; })()"); await d.evaluate("(() => { const s = __roe.S(); s.raid.t = 1e9; s.trade.t = 1e9; })()")
 
@@ -93,21 +95,21 @@ async def main():
 
         print('Assaut entre deux joueurs')
         await a.evaluate("window.__lien.L.ciblesT = 0; window.__lien.lien.cibles()"); await a.wait_for_function("window.__lien.L.cibles.length > 0", timeout=10000)
-        verifie('le défenseur figure parmi les royaumes attaquables', await L(a, "L.cibles.some((c) => c.name === 'Defenseur') && R.rivals().some((x) => x.name === 'Defenseur')"))
+        verifie('le défenseur figure parmi les royaumes attaquables', await L(a, "L.cibles.some((c) => c.id === '" + idd + "') && R.rivals().some((x) => x.id === '" + idd + "')"))
         diag('doter', {'id': ida, 'unites': {'lancier': 20, 'archer': 10}}); await relire(a); await relire(d)
         aa, dd = await L(a, OFF), await L(d, OFF)
-        r = await assaut(a, "R.rivals().find((x) => x.name === 'Defenseur')")
+        r = await assaut(a, "R.rivals().find((x) => x.id === '" + idd + "')")
         await a.wait_for_timeout(500); await relire(a); await relire(d)
         a2, d2 = await L(a, OFF), await L(d, OFF)
         pris = {k: dd['res'][k] - d2['res'][k] for k in RES}; recu = {k: a2['res'][k] - aa['res'][k] for k in RES}
         verifie('assaut jugé par le serveur : ce que le défenseur perd, l\'attaquant le reçoit, à l\'unité près', 'rapport' in r and sum(pris.values()) > 0 and pris == recu, [r, pris, recu])
         verifie('trophées de l\'attaquant et bouclier du défenseur, affichés dans la pastille', a2['trophees'] >= 10 and d2['bouclier'] and 'trophées' in await a.inner_text('#lienBtn') and 'bouclier' in await d.inner_text('#lienBtn'), [a2['trophees'], d2['bouclier'], await a.inner_text('#lienBtn'), await d.inner_text('#lienBtn')])
         await d.click('#lienBtn'); txt = await d.inner_text('#lienDlg'); await d.click('[data-l=fermer]')
-        verifie('le défenseur voit le pillage dans son journal et son bouclier dans le panneau', 'Pillé par Attaquant' in txt and 'actif encore' in txt, txt[-400:])
+        verifie('le défenseur voit le pillage dans son journal et son bouclier dans le panneau', 'Pillé par ' + ATT in txt and 'actif encore' in txt, txt[-400:])
         e = await L(d, ECRAN)
         verifie('écran du défenseur : stocks officiels après pillage', all(abs(e['res'][k] - d2['res'][k]) <= 1 for k in RES), [e['res'], d2['res']])
         await a.evaluate("window.__lien.L.ciblesT = 0; window.__lien.lien.cibles()"); await a.wait_for_timeout(1500)
-        verifie('sous bouclier, le défenseur n\'est plus proposé comme cible', not await L(a, "L.cibles.some((c) => c.name === 'Defenseur')"))
+        verifie('sous bouclier, le défenseur n\'est plus proposé comme cible', not await L(a, "L.cibles.some((c) => c.id === '" + idd + "')"))
 
         print('Pertes et réalignement des unités')
         u0 = (await L(d, OFF))['u']['villageois']

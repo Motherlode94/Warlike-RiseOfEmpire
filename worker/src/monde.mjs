@@ -47,6 +47,8 @@ export class Monde extends DurableObject {
       CREATE TABLE IF NOT EXISTS joueur (id TEXT PRIMARY KEY, nom TEXT NOT NULL, jeton_sha TEXT NOT NULL, fiche TEXT NOT NULL, empreinte TEXT NOT NULL, origine TEXT NOT NULL, migre_le INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS eco_lot (royaume TEXT NOT NULL, lot TEXT NOT NULL, version INTEGER NOT NULL, quand INTEGER NOT NULL, reponse TEXT NOT NULL, PRIMARY KEY (royaume, lot));
       CREATE TABLE IF NOT EXISTS joueur_test (id TEXT PRIMARY KEY, nom TEXT NOT NULL, jeton_sha TEXT NOT NULL, cree INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS joueur_compte (compte_sha TEXT PRIMARY KEY, id TEXT NOT NULL, lie INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS joueur_jeton (jeton_sha TEXT PRIMARY KEY, id TEXT NOT NULL, cree INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS meta (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS livre (sid TEXT PRIMARY KEY, cible TEXT NOT NULL, attaquant TEXT NOT NULL, etoiles INTEGER NOT NULL, butin TEXT NOT NULL, quand INTEGER NOT NULL);`);
   }
@@ -84,7 +86,7 @@ export class Monde extends DurableObject {
     if (op === 'ping') { const n = this.naissance(); return out({ ok: true, phase: 'experimental', objet: this.ctx.id.toString(), nom_objet: 'monde-essai', stockage_ne_le: n.ne_le, germe: n.germe, version: this.version(), lots: this.one('SELECT COUNT(*) n FROM eco_lot').n, royaumes: this.one('SELECT COUNT(*) n FROM royaume').n, officiels: this.one('SELECT COUNT(*) n FROM officiel').n, eco: this.one('SELECT COUNT(*) n FROM eco').n, sessions: this.one('SELECT COUNT(*) n FROM session').n, livre: this.one('SELECT COUNT(*) n FROM livre').n }); }
     if (op === 'vider') { // purge des royaumes d'essai, sur demande explicite ; la table meta (naissance, marqueur) n'est jamais effacée
       if (b.confirmer !== true) return out({ error: 'purge non confirmée' }, 400);
-      this.sql.exec('DELETE FROM livre; DELETE FROM session; DELETE FROM royaume; DELETE FROM officiel; DELETE FROM eco; DELETE FROM eco_lot; DELETE FROM joueur_test;'); return out({ ok: true });
+      this.sql.exec('DELETE FROM livre; DELETE FROM session; DELETE FROM royaume; DELETE FROM officiel; DELETE FROM eco; DELETE FROM eco_lot; DELETE FROM joueur_test; DELETE FROM joueur_compte; DELETE FROM joueur_jeton;'); return out({ ok: true });
     }
     if (op === 'marque/poser') { // marqueur de persistance : un jeton unique, daté, avec la version du Worker qui l'a posé
       const m = { jeton: crypto.randomUUID(), pose_le: Date.now(), version: this.version(), germe: this.naissance().germe };
@@ -250,18 +252,39 @@ export class Monde extends DurableObject {
   async jeu(op, b, req) {
     const now = Date.now(); delete b.now; delete b.panne;
     if (op === 'inscrire') return req.headers.get('x-roe-code-valide') === '1' ? this.inscrire(b, now) : out({ error: 'accès refusé' }, 401);
+    if (op === 'compte') { // compte WarLike déjà vérifié par le Worker frontal ; seule l'empreinte de son identifiant est gardée
+      const compte = req.headers.get('x-roe-compte'); if (!compte) return out({ error: 'accès refusé' }, 401);
+      const cle = await this.sha('compte:' + compte), lien = this.one('SELECT id FROM joueur_compte WHERE compte_sha = ?', cle);
+      if (!lien) { // première connexion : un royaume d'essai neuf, rattaché au compte
+        const r = await this.inscrire({ nom: String(b.nom || '').trim().length >= 3 ? b.nom : 'Royaume' }, now), d = await r.json();
+        if (r.status !== 200) return out(d, r.status);
+        this.sql.exec('INSERT INTO joueur_compte (compte_sha, id, lie) VALUES (?, ?, ?)', cle, d.id, now);
+        return out({ ...d, nouveau: true });
+      }
+      // connexions suivantes (autre appareil, navigateur vidé) : même royaume, un jeton de plus ; cinq appareils au plus, le plus ancien est retiré
+      const R = await getEngine(), jeton = crypto.randomUUID() + crypto.randomUUID(), A = this.charger(R, lien.id, now), nom = this.one('SELECT nom FROM joueur_test WHERE id = ?', lien.id);
+      if (!A || !nom) return out({ error: 'royaume introuvable' }, 404);
+      const sha = await this.sha(jeton);
+      this.tx(() => {
+        this.sql.exec('INSERT INTO joueur_jeton (jeton_sha, id, cree) VALUES (?, ?, ?)', sha, lien.id, now);
+        this.sql.exec('DELETE FROM joueur_jeton WHERE id = ? AND jeton_sha NOT IN (SELECT jeton_sha FROM joueur_jeton WHERE id = ? ORDER BY cree DESC, rowid DESC LIMIT 5)', lien.id, lien.id);
+      });
+      return out({ id: lien.id, jeton, nom: nom.nom, etat: A.s, nouveau: false });
+    }
     const auth = req.headers.get('authorization') || '', m = /^Bearer (test-j-[a-f0-9]{10})\.([a-f0-9-]{72})$/.exec(auth);
     if (!m) return out({ error: 'accès refusé' }, 401);
     const j = this.one('SELECT jeton_sha, nom FROM joueur_test WHERE id = ?', m[1]);
-    if (!j || j.jeton_sha !== await this.sha(m[2])) return out({ error: 'accès refusé' }, 401);
+    const empreinte = await this.sha(m[2]);
+    if (!j || (j.jeton_sha !== empreinte && !this.one('SELECT 1 x FROM joueur_jeton WHERE jeton_sha = ? AND id = ?', empreinte, m[1]))) return out({ error: 'accès refusé' }, 401);
     b.id = m[1]; // le royaume est celui du jeton, quoi que dise la requête
     if (op === 'etat') { const R = await getEngine(), st = this.statut(b.id); const r = await this.economie('etat', b, now); const d = await r.json(); const subis = this.sql.exec('SELECT l.etoiles, l.butin, l.quand, j.nom FROM livre l LEFT JOIN joueur_test j ON j.id = l.attaquant WHERE l.cible = ? ORDER BY l.quand DESC LIMIT 5', b.id).toArray().map((l) => ({ par: l.nom || 'un royaume', etoiles: l.etoiles, butin: JSON.parse(l.butin), quand: l.quand }));
       return out({ ...d, nom: j.nom, bouclier: st.bouclier, trophees: st.trophees, subis, serveur: now }, r.status); }
     if (['commandes', 'marchand', 'carte', 'livre'].includes(op)) { try { return await this.economie(op, b, now); } catch (e) { if (e instanceof Refus) return out({ error: 'commande ' + (e.i + 1) + ' refusée : ' + e.refus, commande: e.i, refus: e.refus }, 400); throw e; } }
     if (op === 'cibles') { // autres royaumes de joueurs, sans bouclier ; rien de privé
-      const liste = [];
-      for (const r of this.sql.exec('SELECT o.id, o.etat, j.nom, r.bouclier, r.trophees FROM officiel o JOIN joueur_test j ON j.id = o.id LEFT JOIN royaume r ON r.id = o.id WHERE o.id != ? LIMIT 60', b.id)) { if ((r.bouclier || 0) > now) continue; const e = JSON.parse(r.etat); liste.push({ id: r.id, nom: r.nom, age: e.age, trophees: r.trophees || 0, batiments: e.b.length }); }
-      return out({ cibles: liste.slice(0, 12) });
+      // Choix fait en SQL : sans bouclier, d'abord les royaumes aux trophées proches, puis les plus récemment actifs. Six au plus (la carte a six emplacements).
+      const moi = this.statut(b.id).trophees || 0, liste = [];
+      for (const r of this.sql.exec('SELECT o.id, o.etat, j.nom, COALESCE(r.trophees, 0) trophees FROM officiel o JOIN joueur_test j ON j.id = o.id LEFT JOIN royaume r ON r.id = o.id WHERE o.id != ? AND COALESCE(r.bouclier, 0) <= ? ORDER BY ABS(COALESCE(r.trophees, 0) - ?) ASC, o.maj DESC LIMIT 6', b.id, now, moi)) { const e = JSON.parse(r.etat); liste.push({ id: r.id, nom: r.nom, age: e.age, trophees: r.trophees, batiments: e.b.length }); }
+      return out({ cibles: liste });
     }
     if (op === 'ouvrir') { // contre un joueur de test, ou contre un royaume d'entraînement (niveau 1 à 4)
       if (b.entrainement !== undefined) { if (!Number.isInteger(b.entrainement) || b.entrainement < 1 || b.entrainement > 4) return out({ error: 'niveau d\'entraînement invalide' }, 400); delete b.cible; return this.ouvrir(b, now); }
