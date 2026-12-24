@@ -1,4 +1,4 @@
-/* Warlike – Rise of Empire · prototype 0.7
+/* Warlike – Rise of Empire · prototype 0.8
  * Stratégie temps réel isométrique pour navigateur, sur PC et sur Android. Rien à installer.
  * Aucune dépendance, aucun build : HTML + canvas 2D + JavaScript. Les sprites viennent de assets/ (tools/gen_assets.py).
  * Principes repris des jeux de stratégie classiques : unités sélectionnées et commandées directement, villageois qui
@@ -21,7 +21,8 @@ const SAVE_KEY = 'warlike-roe-save-v2';
 const FACTIONS = ['#c8452f', '#2f6fc8', '#e0a021', '#7a4cc2'];
 const RES = ['food', 'wood', 'stone', 'gold'];
 const RES_NAME = { food: 'nourriture', wood: 'bois', stone: 'pierre', gold: 'or' };
-const TEST = /[?&]test\b/.test(location.search); // mode test : pas de sauvegarde, le temps est piloté par les scénarios
+const DUEL = /[?&]duel\b/.test(location.search); // essai en ligne de bout en bout : tests/duel.js
+const TEST = DUEL || /[?&]test\b/.test(location.search); // mode test : pas de sauvegarde, le temps est piloté par les scénarios
 
 // ------------------------------------------------------------------ données de jeu
 const AGES = ['Âge des Pionniers', 'Âge des Seigneurs', 'Âge des Forteresses', 'Âge de l\'Empire'];
@@ -129,14 +130,81 @@ function snapshot() { // fige les unités et la carte explorée dans l'état sau
   S.fog = Array.from(explored).join('');
   return S;
 }
-function save() {
-  if (TEST || !S || siege) return; // jamais pendant un assaut : l'état courant n'est pas le royaume
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify(snapshot())); } catch (e) { /* stockage indisponible */ }
+// La sauvegarde vit dans le stockage du navigateur. Trois protections : toute sauvegarde lue est réparée avant d'être
+// installée, une copie de secours de la dernière sauvegarde saine est gardée, et le joueur peut exporter un fichier.
+const BAK_KEY = SAVE_KEY + '-bak', BROKEN_KEY = SAVE_KEY + '-abimee';
+let store = null, bakT = 0, saveWarned = false, bootNote = '';
+try { if (!TEST) { localStorage.getItem(SAVE_KEY); store = { get: (k) => localStorage.getItem(k), set: (k, v) => localStorage.setItem(k, v) }; } } catch (e) { store = null; }
+const num = (v, d, lo, hi) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d);
+function repair(s) { // complète une sauvegarde ancienne ou abîmée ; null si elle est irrécupérable
+  if (!s || typeof s !== 'object' || s.v !== 2 || !Array.isArray(s.b)) return null;
+  const d = newState(), obj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+  s.b = s.b.filter((b) => obj(b) && B[b.type] && Number.isInteger(b.x) && Number.isInteger(b.y) && inMap(b.x, b.y) && inMap(b.x + B[b.type].size - 1, b.y + B[b.type].size - 1));
+  if (!s.b.length || s.b[0].type !== 'donjon') return null;
+  let top = 1;
+  for (const b of s.b) {
+    b.id = num(b.id, 0, 1, 1e9); b.lvl = num(b.lvl, 1, 1, 4); b.left = num(b.left, 0, 0, 1e5); b.total = num(b.total, 0, 0, 1e5); b.hp = num(b.hp, B[b.type].hp, 1, 1e6);
+    b.q = Array.isArray(b.q) ? b.q.filter((q) => obj(q) && U[q.u] && Number.isFinite(q.left)) : [];
+    if (b.r && !(TECH[b.r.id] && Number.isFinite(b.r.left))) delete b.r;
+    top = Math.max(top, b.id);
+  }
+  if (new Set(s.b.map((b) => b.id)).size !== s.b.length) s.b.forEach((b, i) => { b.id = i + 1; top = s.b.length; });
+  for (const k of ['res', 'raid', 'w', 'hero', 'trade', 'stat']) { // sous-objets : champ manquant ou illisible = valeur de départ
+    if (!obj(s[k])) s[k] = d[k];
+    for (const f in d[k]) if (typeof s[k][f] !== typeof d[k][f] || (typeof d[k][f] === 'number' && !Number.isFinite(s[k][f])) || Array.isArray(s[k][f]) !== Array.isArray(d[k][f])) s[k][f] = d[k][f];
+  }
+  for (const k of RES) s.res[k] = Math.max(0, s.res[k]);
+  s.w.marches = s.w.marches.filter((m) => obj(m) && obj(m.units) && Number.isFinite(m.t) && Number.isFinite(m.total) && ['go', 'back', 'ready'].includes(m.phase));
+  s.seed = num(s.seed, d.seed, 0, 2e9) | 0; s.nid = Math.max(num(s.nid, 2, 2, 1e9), top + 1); s.quest = num(s.quest, 0, 0, QUESTS.length) | 0; s.t = num(s.t, Date.now(), 0, Date.now());
+  if (!Array.isArray(s.gone)) s.gone = [];
+  if (!obj(s.amt)) s.amt = {};
+  if (!obj(s.tech)) s.tech = {};
+  for (const k in s.tech) if (!TECH[k]) delete s.tech[k];
+  if (!FACTIONS.includes(s.faction)) s.faction = FACTIONS[0];
+  if (typeof s.fog !== 'string' || s.fog.length !== N * N) s.fog = null;
+  if (Array.isArray(s.units)) s.units = s.units.filter((u) => obj(u) && U[u.type] && Number.isFinite(u.x) && Number.isFinite(u.y) && inMap(u.x, u.y) && Number.isFinite(u.hp) && u.hp > 0); else s.units = null;
+  if (s.foe != null) { // base ennemie illisible : une nouvelle s'installera
+    const f = s.foe;
+    if (!obj(f) || !Array.isArray(f.b)) s.foe = null;
+    else { f.b = f.b.filter((b) => obj(b) && B[b.type] && Number.isInteger(b.x) && Number.isInteger(b.y) && inMap(b.x, b.y) && Number.isFinite(b.hp)); f.lvl = num(f.lvl, 1, 1, 99); f.deadUntil = num(f.deadUntil, 0, 0, 1e15); f.growT = num(f.growT, 70, 0, 1e9); f.guardT = num(f.guardT, 9, 0, 1e9); f.kills = num(f.kills, 0, 0, 1e9); }
+  }
+  return s;
 }
-function load() {
-  if (TEST) return null;
-  try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); if (s && s.v === 2 && Array.isArray(s.b) && s.b[0].type === 'donjon') { s.tech = s.tech || {}; return s; } } catch (e) { /* ignore */ }
-  return null;
+function parseSave(text) { try { return repair(JSON.parse(text)); } catch (e) { return null; } }
+function save() {
+  if (!store || !S || siege) return false; // jamais pendant un assaut : l'état courant n'est pas le royaume
+  try {
+    if (Date.now() - bakT > 300e3) { const old = store.get(SAVE_KEY); if (old && parseSave(old)) { store.set(BAK_KEY, old); bakT = Date.now(); } } // copie de secours : la dernière sauvegarde relue saine
+    store.set(SAVE_KEY, JSON.stringify(snapshot()));
+    return true;
+  } catch (e) {
+    if (!saveWarned) { saveWarned = true; toast('Sauvegarde impossible dans ce navigateur (navigation privée ou stockage plein)'); }
+    return false;
+  }
+}
+function boot() { // installe la sauvegarde, sinon la copie de secours, sinon une partie neuve
+  const raws = [];
+  if (store) for (const k of [SAVE_KEY, BAK_KEY]) { try { raws.push(store.get(k)); } catch (e) { raws.push(null); } }
+  bootNote = '';
+  for (let i = 0; i < raws.length; i++) {
+    const st = raws[i] && parseSave(raws[i]); if (!st) continue;
+    try { init(st); simulate(0); } catch (e) { continue; } // une sauvegarde qui fait planter le jeu est écartée
+    if (i === 1) { bootNote = 'Sauvegarde abîmée : la copie de secours a été reprise'; try { store.set(BROKEN_KEY, raws[0] || ''); } catch (e) { /* ignore */ } }
+    else { try { store.set(BAK_KEY, raws[0]); bakT = Date.now(); } catch (e) { /* ignore */ } }
+    return i === 0 ? 'save' : 'backup';
+  }
+  if (raws[0]) { bootNote = 'Sauvegarde illisible : nouvelle partie (l\'ancienne est gardée de côté)'; try { store.set(BROKEN_KEY, raws[0]); } catch (e) { /* ignore */ } }
+  init(newState());
+  return 'new';
+}
+function importSave(text) { // remplace le royaume par un fichier exporté ; l'actuel reste en copie de secours
+  if (siege) return false;
+  const st = parseSave(text), before = S ? JSON.stringify(snapshot()) : null;
+  if (!st) return false;
+  try { init(st); simulate(0); } catch (e) { if (before) init(JSON.parse(before)); return false; }
+  try { if (store && before) { store.set(BAK_KEY, before); bakT = Date.now(); } } catch (e) { /* ignore */ }
+  save();
+  return true;
 }
 
 // ------------------------------------------------------------------ carte du royaume
@@ -212,8 +280,16 @@ const gatherTime = (res) => 0.8 / ((res === 'wood' && T('haches')) || ((res === 
 const farmRate = () => 0.45 * (T('charrue') ? 1.3 : 1);
 const buildersAt = (b) => units.filter((u) => u.ord.k === 'build' && u.ord.b === b && u.at).length;
 
+let rescueT = 0;
 function tick(dt, quiet) {
   clock += dt;
+  if (!siege && S.res.food < U.villageois.cost.food && !units.some((u) => u.type === 'villageois') && !S.b.some((b) => b.q.some((q) => q.u === 'villageois'))) {
+    rescueT += dt;
+    if (rescueT >= 20) { // royaume bloqué : un réfugié se présente
+      rescueT = 0; const p = nearFree(PC[0] + 1, PC[1] + 2); spawn('villageois', p[0], p[1]);
+      if (!quiet) toast('Un réfugié rejoint votre royaume');
+    }
+  } else rescueT = 0;
   for (const b of S.b.slice()) {
     if (b.left > 0) { // l'âge progresse seul ; un chantier n'avance qu'avec des villageois sur place
       const n = b.up || quiet ? 1 : Math.min(3, buildersAt(b));
@@ -1016,7 +1092,7 @@ function snapNet() { // photo du royaume publiée pour les autres joueurs
   const res = {}; for (const k of RES) res[k] = Math.floor(S.res[k]);
   return { seed: S.seed, gone: S.gone.slice(-300), b: S.b.filter(done).map((b) => [b.type, b.x, b.y]), army: { lancier: armyCount('lancier'), archer: armyCount('archer'), catapulte: armyCount('catapulte') }, res, tech: Object.keys(S.tech), age: age() };
 }
-let netT = 0, lastSnap = '';
+let netT = 0, lastSnap = '', lastSiege = null;
 async function netSync(force) {
   if (!net || siege || TEST) return;
   const snap = snapNet(), js = JSON.stringify(snap);
@@ -1120,7 +1196,8 @@ function endSiege() { // bilan, puis retour au royaume
   const d = $('#report'); if (!d.open) { if (d.showModal) d.showModal(); else d.setAttribute('open', ''); }
   sfx(stars > 0 ? 'win' : 'destroy');
   if (!sg.rival.bot && net) api('result', { id: net.id, token: net.token, target: sg.rival.id, stars, loot }).then((r) => { net.trophies = r.trophies; netBox(); }).catch((e) => toast('Résultat non transmis : ' + e.message));
-  return { stars, loot, left };
+  lastSiege = { stars, loot, left, frac };
+  return lastSiege;
 }
 
 // ------------------------------------------------------------------ rendu
@@ -1466,11 +1543,12 @@ $('#build').addEventListener('click', (e) => {
   const el = e.target.closest('.bbtn'); if (!el) return;
   startPlacing(el.dataset.type);
 });
-let toastT = 0;
+let toastT = 0, questMini = Math.min(innerWidth, innerHeight) < 400; // objectif replié d'office sur petit écran ; un toucher le déplie
+$('#quest').addEventListener('click', () => { questMini = !questMini; $('#quest').classList.toggle('mini', questMini); });
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); }
 function showQuest() {
   const q = QUESTS[S.quest], el = $('#quest');
-  el.hidden = false;
+  el.hidden = false; el.classList.toggle('mini', questMini);
   el.innerHTML = q ? '<b>Objectif ' + (S.quest + 1) + '/' + QUESTS.length + '</b> · ' + q.t + ' <span class="cost"><span><i class="dot gold"></i>+' + q.gold + '</span></span>'
     : '<b>Empire établi</b> · continuez à développer votre royaume';
 }
@@ -1750,6 +1828,20 @@ function keyPan(dt) {
   if (has('arrowup', 'z', 'w')) cam.y -= v; if (has('arrowdown', 's')) cam.y += v;
   clampCam();
 }
+$('#exportBtn').addEventListener('click', () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(snapshot())], { type: 'application/json' }));
+  a.download = 'warlike-rise-of-empire-sauvegarde.json'; document.body.appendChild(a); a.click(); a.remove();
+  toast('Sauvegarde exportée dans vos téléchargements');
+});
+$('#importBtn').addEventListener('click', () => $('#importFile').click());
+$('#importFile').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  if (siege) return toast('Impossible pendant un assaut');
+  const okI = f.size < 2e6 && importSave(await f.text());
+  if (okI) { camSaved.home = camSaved.world = null; scene = 'world'; setScene('home'); centerCam(); showQuest(); refresh(); hudHtml = ''; hud(); menu.close(); }
+  toast(okI ? 'Sauvegarde importée' : 'Ce fichier n\'est pas une sauvegarde lisible : rien n\'a changé');
+});
 let resetArmed = false;
 $('#resetBtn').addEventListener('click', () => {
   if (siege) return toast('Impossible pendant un assaut');
@@ -1787,6 +1879,8 @@ function simulate(dt) {
 function centerCam() {
   if (scene === 'world') { const [x, y] = tw(HOME[0] + 0.5, HOME[1] + 0.5); cam.x = x; cam.y = y - 40; cam.z = Math.max(0.4, Math.min(0.8, Math.min(vw, vh) / 760)); }
   else { cam.x = 0; cam.y = (PC[0] + PC[1] + 1) * HH; cam.z = Math.max(0.45, Math.min(1, Math.min(vw, vh) / 620)); }
+  const top = $('#top').getBoundingClientRect().bottom, bar = scene === 'world' ? vh : $('#build').getBoundingClientRect().top || vh;
+  if (bar - top > 80) cam.y -= ((top + bar) / 2 - vh / 2) / cam.z; // centre la vue dans la partie de l'écran que l'interface laisse libre
   clampCam();
 }
 let last = 0, hudT = 0, saveT = 0;
@@ -1817,10 +1911,11 @@ function offline() { // pendant l'absence : chantiers, âges, formations et exp�
 }
 
 async function start() {
-  resize(); init(load() || newState());
+  resize(); boot();
   await loadSprites();
   buildBar(); centerCam(); offline(); showQuest(); hud();
   $('#loading').remove();
+  if (bootNote) setTimeout(() => toast(bootNote), 600);
   document.addEventListener('visibilitychange', () => { if (document.hidden) save(); else last = performance.now(); });
   window.addEventListener('pagehide', save);
   netSync(true);
@@ -1830,6 +1925,7 @@ async function start() {
     explored: () => explored, visible: () => visible, sel: () => ({ sel, selU }),
     B, U, N, PC, EC, NODE, TECH, T, hpOf, atkOf, bmax, sndCount, SND, lineTiles, startPlacing, setGhost, confirmPlacing, findPath, isMuted: () => muted, key, cam, toTile, toScreen, select, setScene, startRaid, spawnTrader, doTrade, sendMarch, draw, stored, tap, order, selectBox,
     spawn, spread, addFoe, placeBuilding, orderGather, orderFarm, orderMove, orderAttack, orderBuild, see, age, popUsed, popCap, armyCount, snapshot,
+    setStore: (st) => { store = st; bakT = 0; saveWarned = false; }, save, boot, bootNote: () => bootNote, parseSave, importSave, beginSiege, lastSiege: () => lastSiege, power, keys: { SAVE_KEY, BAK_KEY, BROKEN_KEY },
     pick: (p) => { pick = p; }, rivals: () => W.rivals, siege: () => siege, launchSiege, endSiege, botSnap, snapNet, applyInbox, scene: () => scene,
     clear(x0, y0, x1, y1) { for (const p of props.slice()) if (p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1) { occ.delete(key(p.x, p.y)); props.splice(props.indexOf(p), 1); } explored.fill(1); repath(); }, setSel: (l) => { sel = null; selU = l; refresh(); },
     sim(sec, each) { for (let t = 0; t < sec; t += 0.1) { simulate(0.1); if (each && each() === false) return; } },
@@ -1847,7 +1943,7 @@ async function start() {
       return null;
     },
   };
-  if (TEST) { const sc = document.createElement('script'); sc.src = 'tests/scenarios.js'; document.body.appendChild(sc); }
+  if (TEST) { const sc = document.createElement('script'); sc.src = DUEL ? 'tests/duel.js' : 'tests/scenarios.js'; document.body.appendChild(sc); }
 }
 start();
 })();

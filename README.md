@@ -4,7 +4,7 @@ Jeu de stratégie / gestion médiéval en vue 3/4 isométrique, **jouable unique
 
 Aucune dépendance, aucun build : HTML + Canvas 2D + JavaScript.
 
-État : **prototype 0.7**.
+État : **prototype 0.8**.
 
 ## Lancer
 
@@ -83,3 +83,16 @@ Sur la carte du monde, des royaumes rivaux apparaissent : trois royaumes d'entra
 On envoie une armée, puis on lance l'assaut à son arrivée : le royaume de la cible se charge avec ses bâtiments, ses murs, ses tours et sa garnison. L'assaut dure 3 minutes au plus. Donjon abattu : 2 étoiles (3 si 60 % du royaume est détruit) ; sinon 1 étoile à partir de 40 %. Le butin vaut un tiers par étoile de ce qui est pillable (un quart des réserves de la cible, plafonné selon son âge). Le joueur attaqué découvre le pillage à son retour et reçoit un bouclier d'une heure.
 
 Le service en ligne est une fonction Cloudflare Pages (`functions/api/[[route]].js`) qui range les royaumes dans un espace KV (liaison `KV` de `wrangler.toml`). Ses contrôles : `node tests/api.test.mjs`.
+
+## Sauvegarde
+
+La partie est rangée dans le stockage du navigateur. Toute sauvegarde lue est réparée avant d'être installée (champs manquants, valeurs illisibles, bâtiments ou unités inconnus). Une copie de secours de la dernière sauvegarde saine est gardée : si la sauvegarde est abîmée, c'est elle qui est reprise, et le fichier abîmé est mis de côté. Le menu permet d'exporter la partie dans un fichier et de l'importer, par exemple pour passer du PC au téléphone.
+
+## Essais
+
+| Essai | Commande ou page |
+| --- | --- |
+| Scénarios du jeu | ouvrir `index.html?test` |
+| Attaque entre deux joueurs, contre le vrai service | ouvrir `index.html?duel` sur le site |
+| Service en ligne seul | `node tests/api.test.mjs` |
+| Jeu complet en local, service compris | `node tools/serve.mjs` puis http://localhost:8765 |

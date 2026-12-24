@@ -14,6 +14,7 @@ const rich = () => { for (const k in S().res) S().res[k] = 5000; };
 const inside = (list, soft) => list.filter((a) => { const o = R.occ().get(R.key(Math.round(a.x), Math.round(a.y))); return o && !(soft && o.kind === 'prop'); }).length;
 const army = (n, type, x, y) => R.spread(x, y, n).map((c) => R.spawn(type, c[0], c[1])); // sur des tuiles libres autour de (x, y)
 const closeReport = () => { const d = document.getElementById('report'); if (d.open) d.close(); };
+const fakeStore = () => { const m = new Map(); return { get: (k) => (m.has(k) ? m.get(k) : null), set: (k, v) => { m.set(k, String(v)); } }; };
 const fort = () => S().foe.b.find((b) => b.type === 'forteresse');
 
 const tests = [
@@ -328,6 +329,73 @@ const tests = [
     ok(R.units().some((u) => u.ord.k === 'gather'), 'l\'ordre de récolte est perdu');
     ok(R.explored().reduce((a, b) => a + b, 0) >= lit && S().foe.b.length === foeB, 'carte explorée ou base ennemie perdue');
   }],
+  ['Sauvegarde : un royaume avancé se retrouve à l\'identique après écriture et relecture', () => {
+    const mem = fakeStore(); R.setStore(mem);
+    rich(); R.place('maison', true); const site = R.place('caserne', false); R.place('ferme', true);
+    S().tech.lames = 1; S().hero.lvl = 3; S().quest = 5; S().res.gold = 1234;
+    army(3, 'lancier', 12, 13); R.pick({ lancier: 2, archer: 0, catapulte: 0, hero: false }); R.sendMarch(R.W().nodes[0]);
+    R.sim(4);
+    ok(R.save(), 'la sauvegarde a échoué');
+    const want = JSON.stringify([S().b.map((b) => [b.type, b.x, b.y, Math.round(b.left)]), S().tech, S().hero.lvl, S().quest, Math.floor(S().res.gold), S().w.marches.length, R.units().length, S().seed]);
+    R.reset(1);
+    ok(R.boot() === 'save', 'la sauvegarde n\'a pas été reprise');
+    const got = JSON.stringify([S().b.map((b) => [b.type, b.x, b.y, Math.round(b.left)]), S().tech, S().hero.lvl, S().quest, Math.floor(S().res.gold), S().w.marches.length, R.units().length, S().seed]);
+    ok(got === want, 'royaume différent après relecture : ' + got + ' au lieu de ' + want);
+    ok(S().b.some((b) => b.id === site.id && b.left > 0), 'le chantier en cours est perdu');
+    R.sim(5); R.setStore(null);
+  }],
+  ['Sauvegarde : un fichier tronqué est écarté, la copie de secours est reprise', () => {
+    const mem = fakeStore(); R.setStore(mem);
+    rich(); R.place('maison', true); R.save();
+    const good = mem.get(R.keys.SAVE_KEY);
+    R.place('ferme', true); R.save(); // la sauvegarde précédente, relue saine, devient la copie de secours
+    ok(mem.get(R.keys.BAK_KEY) === good, 'la copie de secours n\'a pas été faite');
+    mem.set(R.keys.SAVE_KEY, mem.get(R.keys.SAVE_KEY).slice(0, 400)); // écriture interrompue
+    R.reset(1);
+    ok(R.boot() === 'backup' && S().b.some((b) => b.type === 'maison'), 'la copie de secours n\'a pas été reprise');
+    ok(/secours/.test(R.bootNote()) && mem.get(R.keys.BROKEN_KEY).length === 400, 'le joueur n\'est pas prévenu ou le fichier abîmé n\'est pas gardé');
+    mem.set(R.keys.SAVE_KEY, '{"v":2,"b":"non"}'); mem.set(R.keys.BAK_KEY, 'n\'importe quoi');
+    ok(R.boot() === 'new' && S().b.length === 1 && vil().length === 3, 'sans sauvegarde lisible, une partie neuve doit démarrer');
+    R.sim(3); R.setStore(null);
+  }],
+  ['Sauvegarde : une sauvegarde incomplète ou incohérente est réparée et reste jouable', () => {
+    rich(); R.place('maison', true); R.place('caserne', true);
+    const raw = JSON.parse(JSON.stringify(R.snapshot()));
+    delete raw.hero; delete raw.tech; delete raw.stat; delete raw.trade; raw.raid = 'x'; raw.res.gold = null; raw.res.wood = -50; raw.fog = '101';
+    raw.w.marches = [{ phase: 'go' }, null]; raw.foe = { b: 'x' }; raw.nid = 1; raw.faction = 'rouge'; raw.quest = 999;
+    raw.b.push({ type: 'licorne', x: 3, y: 3 }, { type: 'maison', x: 400, y: 2 }, null);
+    raw.b[1].q = 'x'; raw.b[1].hp = 'beaucoup';
+    raw.units.push({ type: 'dragon', x: 5, y: 5, hp: 10 }, { type: 'lancier', x: NaN, y: 5, hp: 10 }, null);
+    const st = R.parseSave(JSON.stringify(raw));
+    ok(st && st.b.length === 3 && st.units.length === 3 && st.res.gold === 100 && st.res.wood === 0 && st.hero.lvl === 1 && st.foe === null, 'réparation incomplète : ' + JSON.stringify(st && [st.b.length, st.units.length, st.res, st.hero, st.foe]));
+    ok(R.parseSave('{"v":1}') === null && R.parseSave('[]') === null && R.parseSave('') === null, 'une sauvegarde irrécupérable doit être refusée');
+    R.reset(0, st);
+    R.sim(20);
+    const b = R.place('ferme', false); R.orderBuild(vil(), b); R.sim(60);
+    ok(b.left === 0 && S().foe.b.length > 0, 'le royaume réparé n\'est pas jouable');
+  }],
+  ['Sauvegarde : export, import, et refus d\'un fichier qui n\'en est pas une', () => {
+    rich(); R.place('maison', true); S().res.gold = 777;
+    const file = JSON.stringify(R.snapshot());
+    R.reset(SEED + 1);
+    ok(!R.importSave('bonjour') && !R.importSave('{"v":2,"b":[]}') && S().b.length === 1 && S().seed === SEED + 1, 'un mauvais fichier a modifié le royaume');
+    ok(R.importSave(file) && S().res.gold === 777 && S().b.some((b) => b.type === 'maison') && vil().length === 3, 'l\'import n\'a pas restauré le royaume');
+    R.sim(3);
+  }],
+  ['Sauvegarde : absence d\'une heure, et un royaume sans villageois ni nourriture se relève', () => {
+    rich(); const b = R.place('caserne', false);
+    const snap = JSON.parse(JSON.stringify(R.snapshot())); snap.t = Date.now() - 3600e3;
+    const mem = fakeStore(); mem.set(R.keys.SAVE_KEY, JSON.stringify(snap)); R.setStore(mem);
+    ok(R.boot() === 'save' && S().b.find((x) => x.id === b.id).left > 0, 'reprise impossible');
+    R.setStore(null);
+    for (const u of R.units().slice()) u.hp = 0;
+    S().res.food = 0; R.sim(2);
+    ok(vil().length === 0, 'les villageois devraient avoir disparu');
+    R.sim(25);
+    ok(vil().length === 1, 'aucun réfugié n\'est venu relever le royaume');
+    S().res.food = 500; for (const u of R.units().slice()) u.hp = 0; R.sim(30);
+    ok(vil().length === 0, 'pas de réfugié quand le joueur peut former un villageois');
+  }],
 ];
 
 const out = document.createElement('div');
@@ -338,6 +406,7 @@ let pass = 0, html = '';
 for (const [name, fn] of tests) {
   let err = null;
   try { R.reset(SEED); fn(); } catch (e) { err = e; }
+  R.setStore(null);
   closeReport();
   if (!err) pass++;
   html += '<p style="margin:0 0 8px;color:' + (err ? '#ff8a73' : '#7fd26a') + '">' + (err ? '✗ ' : '✓ ') + name + (err ? '<br><small style="color:#eef3ee">' + String(err.message).replace(/</g, '&lt;') + '</small>' : '') + '</p>';

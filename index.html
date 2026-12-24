@@ -45,13 +45,19 @@
 
 <dialog id="menu">
   <h2>Warlike – Rise of Empire</h2>
-  <p class="muted">Prototype 0.7 · sauvegarde automatique dans ce navigateur</p>
+  <p class="muted">Prototype 0.8 · sauvegarde automatique dans ce navigateur</p>
   <h3>Couleur de faction</h3>
   <div id="factions"></div>
   <h3>Son</h3>
   <div class="row"><button id="soundBtn" class="btn ghost">Son : activé</button></div>
   <h3>En ligne</h3>
   <div id="netBox"></div>
+  <h3>Sauvegarde</h3>
+  <div class="row">
+    <button id="exportBtn" class="btn ghost">Exporter</button>
+    <button id="importBtn" class="btn ghost">Importer</button>
+    <input id="importFile" type="file" accept=".json,application/json" hidden>
+  </div>
   <h3>Partie</h3>
   <div class="row">
     <button id="resetBtn" class="btn ghost">Nouvelle partie</button>
