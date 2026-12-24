@@ -73,7 +73,20 @@ Le navigateur envoie des commandes, le serveur valide et garde l'état officiel 
 
 Un lot de commandes est tout ou rien. Chaque lot porte la version d'état que l'appareil croit courante : si un autre appareil a joué entre-temps, ou si le lot est rejoué, il est refusé et l'état officiel est renvoyé. Chaque opération acceptée laisse une ligne au grand livre économique, dont la somme redonne les stocks.
 
-Pas encore couverts : échanges avec le marchand, expéditions, et le lien entre l'armée d'un assaut et l'état officiel.
+| `echange` | Le serveur recalcule l'offre du marchand ; le navigateur ne fournit que son numéro. Trois prises par offre et par passage de dix minutes |
+| `expedition` | Troupes présentes dans le royaume officiel, lieu existant et peuplé ; la bataille est calculée par le serveur avec son propre tirage |
+
+Les offres du marchand, la carte du monde et les batailles d'expédition viennent du moteur du jeu (`offresMarchand`, `carte`, `expedition`). Une expédition retire les troupes au départ ; survivants et butin ne reviennent qu'à l'heure du retour.
+
+### Armées officielles dans les assauts
+
+Un assaut part avec des troupes prises dans le royaume officiel de l'attaquant : elles en sortent à l'ouverture de la session et les survivants du rejeu y rentrent à la conclusion. Abandon ou session expirée : l'armée rentre entière. Le butin est débité des stocks officiels de la cible et crédité à ceux de l'attaquant dans la même transaction, avec une ligne au grand livre de chacun.
+
+### Intégrité globale
+
+L'opération `integrite` relit tous les royaumes d'un préfixe et vérifie que la somme du grand livre redonne les stocks, qu'aucune valeur n'est négative, que le butin débité égale le butin crédité et qu'aucune session n'est inscrite deux fois.
+
+Pas encore fait : le branchement du jeu sur ce service, l'expérience du chevalier, les ressources protégées du pillage (ROE.05).
 
 ## Migration KV vers SQLite (préparation)
 
@@ -97,6 +110,11 @@ Si la charge l'exigeait, la répartition se ferait par groupes de royaumes, un o
 
 `package-lock.json` est versionné et l'installation se fait par `npm ci`. Le seul paquet de développement est `wrangler`. Audit du 24 décembre 2026 : les quatre alertes de sévérité élevée (sharp, undici, ws, miniflare) venaient toutes de l'émulateur `miniflare` 4, installé pour le premier prototype et jamais présent dans le Worker déployé. Il a été retiré, puisque les essais passent par `wrangler dev` ; `npm audit` ne signale plus rien. Aucun `npm audit fix --force` n'a été lancé.
 
-## Lire le temps de calcul réel
+## Temps de calcul
 
-Le code ne peut pas le mesurer : sur Cloudflare, l'horloge d'un Worker n'avance pas pendant un calcul. Il se lit dans le tableau de bord, sur la page du Worker, onglet des journaux d'exécution : chaque requête y porte son temps de calcul (CPU) et sa durée. La page de diagnostic, elle, mesure les temps de réponse vus du navigateur.
+Dans les journaux Cloudflare, la ligne du Worker frontal (modèle d'exécution « stateless ») n'affiche que son propre calcul, 0 à 1 ms : il ne fait que passer la requête. Le calcul du rejeu a lieu dans le Durable Object.
+
+Deux mesures sont faites dans l'objet lui-même :
+
+- l'opération `calcul` rejoue des assauts de référence et rend le temps écoulé. L'horloge d'un Worker est figée pendant un calcul ; elle se remet à l'heure après une attente, d'où une attente avant et après la mesure. Le scénario « Temps de calcul dans l'objet » en tire médiane, p95 et maximum ;
+- le bouton **Sonder la limite de calcul** envoie des charges croissantes dans une seule requête, jusqu'au premier refus.

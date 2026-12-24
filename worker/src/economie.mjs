@@ -3,12 +3,16 @@
 // Fonctions pures : (état, commande, horloge, moteur) -> effet ou refus. Le stockage et les transactions sont dans monde.mjs.
 export const RES = ['food', 'wood', 'stone', 'gold'];
 const FENETRE = 150;   // une récolte couvre au plus 150 s : rien ne se récolte navigateur fermé, comme dans le jeu
-const BATISSEURS = 3;  // un chantier va au mieux trois fois plus vite que sa durée de base
+const BATISSEURS = 3;
+const PASSAGE = 600e3; // le marchand change d'offres toutes les dix minutes
+const REPOS = { camp: 300e3, forteresse: 900e3 }; // délai avant qu'un lieu vaincu se repeuple, plus fort
+export const UNITES_ARMEE = ['lancier', 'archer', 'catapulte'];  // un chantier va au mieux trois fois plus vite que sa durée de base
 
 export function royaumeNeuf(R, now) { // mêmes conditions de départ que le jeu
   return { v: 1, res: { food: 200, wood: 200, stone: 100, gold: 100 }, age: 1, ageFin: 0, nid: 2,
     b: [{ id: 1, type: 'donjon', x: R.PC[0], y: R.PC[1], fin: 0 }], unites: { villageois: 3, lancier: 0, archer: 0, catapulte: 0 },
-    file: [], tech: [], recherche: [], t: now, cree: now };
+    file: [], tech: [], recherche: [], t: now, cree: now,
+    graine: 1 + Math.floor(Math.random() * 2e9), vaincus: {}, repos: {}, marches: [], mid: 1, marche: { passage: -1, pris: [0, 0, 0] }, heros: { niv: 1, parti: false }, assaut: null };
 }
 const fait = (b, now) => b.fin <= now;
 const refus = (m) => ({ refus: m });
@@ -17,6 +21,11 @@ export const popPrise = (R, s) => Object.keys(s.unites).reduce((n, u) => n + s.u
 const peut = (s, c) => RES.every((k) => s.res[k] >= (c[k] || 0));
 const payer = (s, c) => { const d = {}; for (const k of RES) if (c[k]) { s.res[k] -= c[k]; d[k] = -c[k]; } return d; };
 
+const hache = (t) => { let h = 2166136261; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) % 2e9 + 1; };
+export function offres(R, s, id, now) { // offres du passage courant : les mêmes pour tous les appareils du royaume, décidées par le serveur
+  const passage = Math.floor(now / PASSAGE), pris = s.marche.passage === passage ? s.marche.pris : [0, 0, 0];
+  return { passage, fin: (passage + 1) * PASSAGE, offres: R.offresMarchand(hache(id + ':' + passage + ':' + s.graine)).map((o, i) => ({ i, donne: o.a, quantite: o.n, recoit: o.b, gain: o.m, reste: Math.max(0, o.left - pris[i]) })) };
+}
 export function avancer(R, s, now) { // ce que l'horloge du serveur a fait mûrir : formations, recherches, âge
   const faits = [];
   for (const q of s.file.filter((x) => x.fin <= now)) { s.unites[q.u]++; faits.push({ op: 'formation-finie', u: q.u }); }
@@ -24,6 +33,14 @@ export function avancer(R, s, now) { // ce que l'horloge du serveur a fait mûri
   for (const q of s.recherche.filter((x) => x.fin <= now)) { s.tech.push(q.id); faits.push({ op: 'recherche-finie', id: q.id }); }
   s.recherche = s.recherche.filter((x) => x.fin > now);
   if (s.ageFin && s.ageFin <= now) { s.age++; s.ageFin = 0; faits.push({ op: 'age-atteint', age: s.age }); }
+  for (const m of s.marches.filter((x) => x.retour <= now)) { // expéditions rentrées : survivants rendus, butin crédité
+    for (const u of UNITES_ARMEE) s.unites[u] += m.restants[u] || 0;
+    if (m.heros) s.heros.parti = false;
+    const d = {}; if (m.butin) for (const k of RES) if (m.butin[k]) { s.res[k] += m.butin[k]; d[k] = m.butin[k]; }
+    if (m.victoire) { s.vaincus[m.noeud] = (s.vaincus[m.noeud] || 0) + 1; s.repos[m.noeud] = m.arrivee + (REPOS[m.type] || REPOS.camp); }
+    faits.push({ op: m.victoire ? 'expedition-victoire' : 'expedition-defaite', delta: d, noeud: m.noeud, pertes: m.pertes });
+  }
+  s.marches = s.marches.filter((x) => x.retour > now);
   return faits;
 }
 
@@ -94,6 +111,33 @@ export function appliquer(R, s, c, now) { // une commande : modifie s et renvoie
     if (!peut(s, cout)) return refus('ressources insuffisantes');
     const delta = payer(s, cout); s.ageFin = now + R.AGE_TIME[s.age] * 1000;
     return { op: 'age', delta, vers: s.age + 1, fin: s.ageFin };
+  }
+  if (c.k === 'echange') { // le serveur recalcule l'offre : le navigateur ne fournit que son numéro
+    const o = offres(R, s, c.royaume || '', now), f = o.offres[c.i];
+    if (!f) return refus('offre inconnue');
+    if (c.passage !== undefined && c.passage !== o.passage) return refus('le marchand a changé d\'offres');
+    if (f.reste < 1) return refus('offre épuisée');
+    if (s.res[f.donne] < f.quantite) return refus('ressources insuffisantes');
+    if (s.marche.passage !== o.passage) s.marche = { passage: o.passage, pris: [0, 0, 0] };
+    s.marche.pris[c.i]++; s.res[f.donne] -= f.quantite; s.res[f.recoit] += f.gain;
+    return { op: 'echange', delta: { [f.donne]: -f.quantite, [f.recoit]: f.gain }, offre: c.i };
+  }
+  if (c.k === 'expedition') { // l'armée quitte le royaume ; la bataille est calculée par le serveur, avec son propre tirage
+    if (s.marches.length >= 3) return refus('trois expéditions au plus à la fois');
+    const armee = {}; let n = 0;
+    for (const u of UNITES_ARMEE) { const q = Number(c.armee && c.armee[u]) || 0; if (!Number.isInteger(q) || q < 0) return refus('armée illisible'); if (q > s.unites[u]) return refus('troupes insuffisantes : ' + u); armee[u] = q; n += q; }
+    if (!n) return refus('armée vide');
+    const heros = c.heros === true;
+    if (heros && (s.age < 2 || s.heros.parti)) return refus('chevalier indisponible');
+    if (typeof c.noeud !== 'string' || !/^[a-z0-9]{1,6}$/.test(c.noeud)) return refus('lieu inconnu');
+    if ((s.repos[c.noeud] || 0) > now) return refus('ce lieu est désert pour l\'instant');
+    const r = R.expedition({ graine: s.graine, vaincus: s.vaincus, noeud: c.noeud, armee, heros, herosNiv: s.heros.niv, tech: s.tech, tirage: c.tirage });
+    if (!r) return refus('lieu inconnu');
+    for (const u of UNITES_ARMEE) s.unites[u] -= armee[u];
+    if (heros) s.heros.parti = true;
+    const m = { id: s.mid++, noeud: c.noeud, type: r.type, armee, heros, depart: now, arrivee: now + r.trajet * 1000, retour: now + 2 * r.trajet * 1000, victoire: r.victoire, restants: r.restants, pertes: r.pertes, butin: r.butin };
+    s.marches.push(m);
+    return { op: 'expedition', delta: {}, marche: m.id, retour: m.retour };
   }
   return refus('commande inconnue');
 }

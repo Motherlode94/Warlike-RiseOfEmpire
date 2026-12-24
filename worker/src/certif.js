@@ -216,6 +216,83 @@ export const SCENARIOS = [
     for (const l of lv) for (const k in l.delta) tot[k] += l.delta[k];
     x.egal('Grand livre : sa somme redonne les stocks officiels après tous ces conflits', z.res, tot);
   } },
+  { id: 'commerce', nom: 'Échanges commerciaux', async run(x) {
+    const E = x.id('m', 1), t = x.t0; etatDe(await x.call('eco/creer', { id: E, now: t }), 'création');
+    const pc = client(x.call, E, 'pc'), tel = client(x.call, E, 'android'); const e0 = await pc.lire(t); await tel.lire(t);
+    const m1 = await x.call('eco/marchand', { id: E, now: t }), m2 = await x.call('eco/marchand', { id: E, now: t + 1000 });
+    x.egal('Le marchand propose trois offres, les mêmes pour tous les appareils', [3, JSON.stringify(m1.offres)], [(m1.offres || []).length, JSON.stringify(m2.offres)]);
+    const o = m1.offres[0];
+    let r = await pc.envoyer([{ k: 'echange', i: 0, passage: m1.passage, gain: 999999, quantite: 1 }], t), e = etatDe(r, 'échange');
+    x.egal('Échange validé aux conditions du serveur, pas à celles glissées par le navigateur', [e0.res[o.donne] - o.quantite, e0.res[o.recoit] + o.gain], [e.res[o.donne], e.res[o.recoit]]);
+    x.egal('Total des stocks : seul l\'échange l\'a fait varier', som(e0.res) - o.quantite + o.gain, som(e.res));
+    x.egal('Offre inconnue, puis passage périmé, refusés', [400, 400], [(await pc.envoyer([{ k: 'echange', i: 7 }], t)).status, (await pc.envoyer([{ k: 'echange', i: 0, passage: m1.passage - 1 }], t)).status]);
+    let n = 1, dernier = 200; while (dernier === 200 && n < 8) { dernier = (await pc.envoyer([{ k: 'echange', i: 0, passage: m1.passage }], t)).status; if (dernier === 200) n++; }
+    const apres = await pc.lire(t), reste = (await x.call('eco/marchand', { id: E, now: t })).offres[0].reste;
+    x.vrai('L\'offre s\'épuise ou les stocks manquent : au plus trois échanges, puis refus', n <= 3 && dernier === 400, { echanges: n, dernier });
+    x.egal('Stocks après ' + n + ' échange(s) et offre restante', [e0.res[o.donne] - n * o.quantite, e0.res[o.recoit] + n * o.gain, 3 - n], [apres.res[o.donne], apres.res[o.recoit], reste]);
+    await tel.lire(t); const [a1, a2] = await Promise.all([pc.envoyer([{ k: 'echange', i: 1, passage: m1.passage }], t), tel.envoyer([{ k: 'echange', i: 1, passage: m1.passage }], t)]);
+    const o1 = m1.offres[1], fin = await pc.lire(t), fait = [a1, a2].filter((q) => q.status === 200).length;
+    x.vrai('Deux appareils prennent la même offre en même temps : jamais deux validations sur la même version', fait <= 1 && [a1.status, a2.status].every((q) => [200, 400, 409].includes(q)), [a1.status, a2.status]);
+    x.egal('… débit unique', apres.res[o1.donne] - fait * o1.quantite, fin.res[o1.donne]);
+    const m3 = await x.call('eco/marchand', { id: E, now: t + 600e3 });
+    x.egal('Dix minutes plus tard : nouveau passage, offres remises à trois', [m1.passage + 1, 3], [m3.passage, m3.offres[0].reste]);
+    const lv = (await x.call('eco/livre', { id: E, n: 200 })).lignes || [], tot = { food: 0, wood: 0, stone: 0, gold: 0 };
+    for (const l of lv) for (const k in l.delta) tot[k] += l.delta[k];
+    x.egal('Grand livre : sa somme redonne les stocks officiels', fin.res, tot);
+  } },
+  { id: 'expeditions', nom: 'Expéditions', async run(x) {
+    await x.call('peupler', { n: 2, prefixe: x.pre('x') }); const E = x.id('x', 0); let t = x.t0;
+    const c = client(x.call, E, 'pc'), e0 = await c.lire(t), carte = await x.call('eco/carte', { id: E, now: t });
+    x.vrai('Carte du monde officielle : des lieux avec niveau, garnison, butin et trajet', Array.isArray(carte.lieux) && carte.lieux.length > 3 && carte.lieux.every((l) => l.niveau > 0 && l.trajet > 0 && l.butin), (carte.lieux || []).length);
+    const camp = carte.lieux.filter((l) => l.type === 'camp').sort((p, q) => p.niveau - q.niveau)[0], armee = { lancier: e0.unites.lancier, archer: e0.unites.archer, catapulte: e0.unites.catapulte };
+    x.egal('Refus : armée vide, troupes en trop, lieu inconnu', [400, 400, 400], [(await c.envoyer([{ k: 'expedition', noeud: camp.id, armee: {} }], t)).status, (await c.envoyer([{ k: 'expedition', noeud: camp.id, armee: { lancier: 999 } }], t)).status, (await c.envoyer([{ k: 'expedition', noeud: 'zz9', armee }], t)).status]);
+    const lot = lotId(); let r = await c.envoyer([{ k: 'expedition', noeud: camp.id, armee, heros: true, victoire: true, butin: { gold: 99999 }, tirage: 1 }], t, lot), e = etatDe(r, 'départ en expédition');
+    x.egal('Départ : l\'armée et le chevalier quittent le royaume officiel', [0, 0, 0, true, 1], [e.unites.lancier, e.unites.archer, e.unites.catapulte, e.heros.parti, e.marches.length]);
+    const m = e.marches[0];
+    x.egal('Le même lot renvoyé ne fait pas partir une seconde armée', [200, true, 1], [(r = await c.envoyer([{ k: 'expedition', noeud: camp.id, armee, heros: true }], t, lot)).status, r.rejoue, (await c.lire(t)).marches.length]);
+    x.egal('Refus : plus de troupes, chevalier déjà parti', [400, 400], [(await c.envoyer([{ k: 'expedition', noeud: camp.id, armee: { lancier: 1 } }], t)).status, (await c.envoyer([{ k: 'expedition', noeud: camp.id, armee: {}, heros: true }], t)).status]);
+    e = await c.lire(m.arrivee + 1000);
+    x.egal('Pendant le trajet du retour : ni troupes ni butin', [0, e0.res.gold], [e.unites.lancier, e.res.gold]);
+    e = await c.lire(m.retour + 1000); t = m.retour + 1000;
+    x.egal('Au retour : les survivants calculés par le serveur rentrent, le chevalier aussi', [m.restants.lancier, m.restants.archer, m.restants.catapulte, false, 0], [e.unites.lancier, e.unites.archer, e.unites.catapulte, e.heros.parti, e.marches.length]);
+    x.egal('Troupes : départ = survivants + pertes', armee, { lancier: m.restants.lancier + m.pertes.lancier, archer: m.restants.archer + m.pertes.archer, catapulte: m.restants.catapulte + m.pertes.catapulte });
+    const gain = m.victoire ? m.butin : { food: 0, wood: 0, stone: 0, gold: 0 };
+    x.egal('Butin : celui du lieu si victoire, rien sinon ; les 99999 du navigateur sont ignorés', [e0.res.food + gain.food, e0.res.gold + gain.gold], [e.res.food, e.res.gold]);
+    if (m.victoire && e.unites.lancier + e.unites.archer > 0) x.egal('Lieu vaincu : désert un moment, nouvelle expédition refusée', 400, (await c.envoyer([{ k: 'expedition', noeud: camp.id, armee: { lancier: Math.min(1, e.unites.lancier), archer: e.unites.lancier ? 0 : 1 } }], t)).status);
+    else x.info('Expédition perdue ou sans survivant : contrôle du lieu désert non applicable');
+    const lv = (await x.call('eco/livre', { id: E, n: 200 })).lignes || [], tot = { food: 0, wood: 0, stone: 0, gold: 0 };
+    for (const l of lv) for (const k in l.delta) tot[k] += l.delta[k];
+    x.egal('Grand livre : sa somme redonne les stocks officiels', e.res, tot);
+  } },
+  { id: 'armees', nom: 'Armées officielles dans les assauts', async run(x) {
+    await x.call('peupler', { n: 8, prefixe: x.pre('r') }); const id = (i) => x.id('r', i); let now = x.t0;
+    const a0 = await x.call('etat', { id: id(0), now }), c0 = await x.call('etat', { id: id(1), now });
+    x.egal('Refus : plus de troupes que le royaume officiel n\'en a', 400, (await x.call('ouvrir', { id: id(0), cible: id(1), army: { lancier: a0.unites.lancier + 1 }, now })).status);
+    const s1 = await x.call('ouvrir', { id: id(0), cible: id(1), army: ARMY, now }), a1 = await x.call('etat', { id: id(0), now });
+    x.egal('Ouverture : l\'armée quitte les troupes officielles', [200, a0.unites.lancier - ARMY.lancier, a0.unites.archer - ARMY.archer, s1.sid], [s1.status, a1.unites.lancier, a1.unites.archer, a1.assaut]);
+    x.egal('Une seule armée à l\'assaut à la fois', 409, (await x.call('ouvrir', { id: id(0), cible: id(2), army: { lancier: 1 }, now })).status);
+    const f = await x.call('conclure', { id: id(0), sid: s1.sid, log: LOG, now: now + 100e3 }), a2 = await x.call('etat', { id: id(0), now: now + 101e3 }), c2 = await x.call('etat', { id: id(1), now: now + 101e3 });
+    x.egal('Conclusion : les survivants du rejeu rentrent', [a1.unites.lancier + f.left.lancier, a1.unites.archer + f.left.archer, a1.unites.catapulte + f.left.catapulte, null], [a2.unites.lancier, a2.unites.archer, a2.unites.catapulte, a2.assaut]);
+    x.egal('Butin : débité à la cible, crédité à l\'attaquant, au même montant', [c0.res.gold - f.loot.gold, a0.res.gold + f.loot.gold, c0.res.food - f.loot.food, a0.res.food + f.loot.food], [c2.res.gold, a2.res.gold, c2.res.food, a2.res.food]);
+    await x.call('conclure', { id: id(0), sid: s1.sid, log: LOG, now: now + 110e3 });
+    const a3 = await x.call('etat', { id: id(0), now: now + 111e3 });
+    x.egal('Conclusion rejouée : ni troupes ni butin en plus', [a2.unites.lancier, a2.res.gold], [a3.unites.lancier, a3.res.gold]);
+    const b0 = await x.call('etat', { id: id(3), now }), s2 = await x.call('ouvrir', { id: id(3), cible: id(4), army: ARMY, now });
+    await x.call('abandonner', { id: id(3), sid: s2.sid, now });
+    x.egal('Abandon : l\'armée entière revient', [b0.unites.lancier, null], [(await x.call('etat', { id: id(3), now })).unites.lancier, (await x.call('etat', { id: id(3), now })).assaut]);
+    const d0 = await x.call('etat', { id: id(5), now }), s3 = await x.call('ouvrir', { id: id(5), cible: id(6), army: ARMY, now }), d1 = await x.call('etat', { id: id(5), now: now + 60e3 }), d2 = await x.call('etat', { id: id(5), now: now + 901e3 });
+    x.egal('Session jamais conclue : armée absente pendant la session, rendue à l\'expiration', [200, d0.unites.lancier - ARMY.lancier, d0.unites.lancier, null], [s3.status, d1.unites.lancier, d2.unites.lancier, d2.assaut]);
+    x.egal('… et la conclusion tardive ne rapporte rien', [410, d0.res.gold], [(await x.call('conclure', { id: id(5), sid: s3.sid, log: LOG, now: now + 902e3 })).status, (await x.call('etat', { id: id(5), now: now + 903e3 })).res.gold]);
+  } },
+  { id: 'calcul', nom: 'Temps de calcul dans l\'objet', async run(x) {
+    const ms = []; let ok = 0;
+    for (let i = 0; i < 24; i++) { const r = await x.call('calcul', { i, n: 1 }); if (r.status === 200 && Number.isFinite(r.calcul_ms)) { ok++; ms.push(r.calcul_ms); } }
+    x.egal('Rejeux chronométrés dans l\'objet', 24, ok);
+    const lot = await x.call('calcul', { i: 0, n: 24 });
+    x.rep.calcul = { ...stats(ms), lot24: lot.calcul_ms };
+    x.egal('Les 24 rejeux d\'affilée dans une seule requête : statut', 200, lot.status);
+    x.vrai('… en moins de 30 s de calcul', lot.calcul_ms > 0 && lot.calcul_ms < 30000, lot.calcul_ms);
+  } },
   { id: 'migration', nom: 'Migration (simulation seulement)', async run(x) {
     const sim = await x.call('migration/simuler', {}), exe = await x.call('migration/executer', {});
     x.rep.migration = sim.status === 200 ? { fiches: sim.fiches, valides: sim.valides, rejets: (sim.rejets || []).length, avec_royaume: sim.avec_royaume } : null;
@@ -234,6 +311,16 @@ export const SCENARIOS = [
     x.egal('Assauts conclus', n, bons.length);
     x.egal('Cibles avec une seule ligne, réserves exactes et verrou levé', n, e.filter((q, i) => f[i].status === 200 && q.livre && q.livre.length === 1 && q.res.gold === 4000 - f[i].loot.gold && q.verrou === null).length);
   } })),
+  { id: 'integrite', nom: 'Intégrité économique globale', async run(x) {
+    const g = await x.call('integrite', { prefixe: 'test-' + x.passage });
+    x.rep.integrite = g;
+    x.vrai('Royaumes officiels de ce passage audités', g.royaumes > 20, g.royaumes);
+    x.egal('Écarts entre stocks officiels et grand livre', [0, []], [g.nb_ecarts, g.ecarts]);
+    x.egal('Stocks ou troupes négatifs', 0, g.valeurs_negatives);
+    x.egal('Butin des assauts : total débité aux cibles = total crédité aux attaquants', g.butin && g.butin.pris, g.butin && g.butin.credite);
+    x.vrai('… et ce total n\'est pas nul (des assauts ont bien eu lieu)', g.butin && g.butin.pris > 0, g.butin);
+    x.egal('Sessions inscrites deux fois au livre du butin', 0, g.sessions_en_double);
+  } },
 ];
 
 // opt.seulement : liste d'identifiants de scénarios à rejouer (les autres sont notés « non exécuté »)
@@ -245,7 +332,7 @@ export async function certifier(call, note = () => {}, opt = {}) {
     rep.scenarios.push(res);
     if (opt.seulement && !opt.seulement.includes(sc.id)) continue;
     note('▸ ' + sc.nom);
-    const x = { call, rep, t0: Date.now() + 86400e3, // horloge d'essai, un jour devant : traverse expirations et boucliers sans attendre
+    const x = { call, rep, passage, t0: Date.now() + 86400e3, // horloge d'essai, un jour devant : traverse expirations et boucliers sans attendre
       pre: (p) => passage + p, id: (p, i) => 'test-' + passage + p + '-' + i,
       egal(nom, attendu, obtenu) { const ok = JSON.stringify(attendu) === JSON.stringify(obtenu); res.controles.push({ ok, nom, attendu: court(attendu), obtenu: court(obtenu) }); note((ok ? '  ✓ ' : '  ✗ ') + nom + (ok ? '' : ' — attendu ' + court(attendu) + ', obtenu ' + court(obtenu))); },
       vrai(nom, cond, obtenu) { res.controles.push({ ok: !!cond, nom, attendu: 'condition vraie', obtenu: court(obtenu) }); note((cond ? '  ✓ ' : '  ✗ ') + nom + (cond ? '' : ' — obtenu ' + court(obtenu))); },
@@ -281,6 +368,8 @@ export function texte(rep) { // rapport à copier : aucun secret, aucune donnée
   if (rep.marqueur) L.push('Marqueur de persistance : ' + rep.marqueur.jeton + ', posé le ' + new Date(rep.marqueur.pose_le).toISOString() + ' par la version ' + rep.marqueur.version_de_pose + ' ; version actuelle ' + rep.marqueur.version_actuelle + ' ; redéployé depuis : ' + (rep.marqueur.redeploye ? 'oui' : 'non') + ' ; même stockage : ' + (rep.marqueur.meme_stockage ? 'oui' : 'non'));
   else if (rep.stockage) L.push('Marqueur de persistance : aucun');
   if (rep.rejeu) L.push('Rejeu seul, temps de réponse en ms : médiane ' + rep.rejeu.mediane + ', p95 ' + rep.rejeu.p95 + ', p99 ' + rep.rejeu.p99 + ', max ' + rep.rejeu.max + ' (' + rep.rejeu.n + ' requêtes)');
+  if (rep.calcul) L.push('Calcul d\'un rejeu, mesuré dans l\'objet, en ms : médiane ' + rep.calcul.mediane + ', p95 ' + rep.calcul.p95 + ', max ' + rep.calcul.max + ' ; 24 rejeux dans une seule requête : ' + rep.calcul.lot24 + ' ms');
+  if (rep.integrite) L.push('Intégrité : ' + rep.integrite.royaumes + ' royaumes audités, ' + rep.integrite.nb_ecarts + ' écart(s), butin débité ' + rep.integrite.butin.pris + ' = crédité ' + rep.integrite.butin.credite);
   if (rep.conclusion) L.push('Conclusion d\'assaut sous charge, temps de réponse en ms : médiane ' + rep.conclusion.mediane + ', p95 ' + rep.conclusion.p95 + ', p99 ' + rep.conclusion.p99 + ', max ' + rep.conclusion.max + ' (' + rep.conclusion.n + ' requêtes)');
   for (const c of rep.charge) L.push('  ' + c.n + ' simultané(s) : ' + c.reussis + '/' + c.n + ' réussis · ouverture ' + c.ouverture_ms + ' ms · conclusion ' + c.conclusion_ms + ' ms au total · par requête médiane ' + c.mediane + ', p95 ' + c.p95 + ', max ' + c.max);
   if (rep.migration) L.push('Migration simulée : ' + rep.migration.fiches + ' fiche(s) dans le KV, ' + rep.migration.valides + ' valide(s), ' + rep.migration.rejets + ' rejetée(s) ; aucune écriture');

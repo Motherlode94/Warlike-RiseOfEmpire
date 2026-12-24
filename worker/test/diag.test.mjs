@@ -28,7 +28,8 @@ async function main() {
   // 2. exécution du script servi avec un faux document, puis un clic sur chaque bouton
   const ids = [...html.matchAll(/id="([a-z]+)"/g)].map((m) => m[1]);
   const prelude = `
-    const els = {}; for (const id of ${JSON.stringify(ids)}) els[id] = { id, value: '', textContent: '', disabled: false, onclick: null };
+    const els = {}; for (const id of ${JSON.stringify(ids)}) els[id] = { id, value: '', textContent: '', disabled: false, onclick: null, dataset: {} };
+    els.probe.dataset.paliers = '2,4'; // la sonde réelle monte bien plus haut ; ici on vérifie seulement que le bouton fonctionne
     els.copy.disabled = true; els.again.disabled = true;
     globalThis.__els = els; globalThis.__erreurs = [];
     globalThis.document = { getElementById: (i) => { if (!els[i]) throw new Error('élément absent de la page : #' + i); return els[i]; }, createRange: () => ({ selectNodeContents() {} }) };
@@ -42,7 +43,7 @@ async function main() {
   writeFileSync(join(dir, 'run.mjs'), prelude + corps);
   await import(pathToFileURL(join(dir, 'run.mjs')).href);
   const els = globalThis.__els, out = els.out;
-  for (const b of ['run', 'again', 'copy', 'ping', 'mark', 'check', 'wipe']) exige(typeof els[b].onclick === 'function', 'le bouton #' + b + ' n\'a pas d\'action');
+  for (const b of ['run', 'again', 'copy', 'ping', 'mark', 'check', 'probe', 'wipe']) exige(typeof els[b].onclick === 'function', 'le bouton #' + b + ' n\'a pas d\'action');
   // sans jeton : chaque bouton doit répondre par un refus lisible, pas rester muet
   for (const b of ['ping', 'mark', 'check']) { out.textContent = ''; await els[b].onclick(); exige(/Refus 401/.test(out.textContent), 'sans jeton, #' + b + ' devrait afficher un refus : « ' + out.textContent + ' »'); }
   els.tok.value = TOKEN;
@@ -53,12 +54,13 @@ async function main() {
   await els.run.onclick();
   exige(/Contrôles : \d+ réussis, 0 échoués/.test(out.textContent) && els.copy.disabled === false && els.again.disabled === true && els.run.disabled === false, 'Lancer la certification : « ' + out.textContent.slice(0, 300) + ' »');
   const n = Number(out.textContent.match(/Contrôles : (\d+) réussis/)[1]);
-  exige(n >= 108, 'la certification devrait garder au moins 108 contrôles, trouvé ' + n);
+  exige(n >= 147, 'la certification devrait garder au moins 147 contrôles, trouvé ' + n);
+  out.textContent = ''; await els.probe.onclick(); exige(/2 rejeux : \d+ ms de calcul/.test(out.textContent) && /4 rejeux : \d+ ms de calcul/.test(out.textContent) && /objet joignable/.test(out.textContent), 'Sonder la limite de calcul : « ' + out.textContent + ' »');
   await els.copy.onclick(); exige(globalThis.__copie === out.textContent && !globalThis.__copie.includes(TOKEN), 'Copier le rapport : texte absent ou contenant le jeton');
   const avant = out.textContent; await els.wipe.onclick(); exige(/effacés/.test(out.textContent) && out.textContent !== avant, 'Vider : « ' + out.textContent + ' »');
   out.textContent = ''; await els.check.onclick(); exige(out.textContent.includes(jeton), 'la purge a effacé le marqueur');
   out.textContent = ''; await els.ping.onclick(); exige(/\b0 royaumes d'essai/.test(out.textContent), 'après la purge demandée : « ' + out.textContent + ' »');
-  console.log('page /diag : JavaScript servi valide, sept boutons actifs, ' + n + ' contrôles, marqueur conservé par la purge');
+  console.log('page /diag : JavaScript servi valide, huit boutons actifs, ' + n + ' contrôles, marqueur conservé par la purge');
 }
 let code = 1;
 try { await main(); code = 0; } catch (e) { console.error(String((e && e.stack) || e)); }

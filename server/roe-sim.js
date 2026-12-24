@@ -805,14 +805,18 @@ function actCart(c, dt) {
 // ------------------------------------------------------------------ marchand itinérant
 const VAL = { food: 1, wood: 1, stone: 1.6, gold: 3 };
 function aimTrader() { if (trader.state === 'out') setDest(trader, [], trader.sx, trader.sy); else setDest(trader, ringOf(S.b[0]), 12, 12); }
-function spawnTrader() {
-  const p = nearFree(1, 6 + ((rnd() * 8) | 0)), offers = [];
+function tradeOffers() { // trois offres du marchand, tirées au hasard courant
+  const offers = [];
   for (let t = 0; t < 40 && offers.length < 3; t++) {
     const a = pickOne(RES), b = pickOne(RES);
     if (a === b || offers.some((o) => o.a === a && o.b === b)) continue;
     const n = a === 'gold' ? 50 : 100;
     offers.push({ a, n, b, m: Math.max(5, Math.round(n * VAL[a] / VAL[b] * 0.8 / 5) * 5), left: 3 });
   }
+  return offers;
+}
+function spawnTrader() {
+  const p = nearFree(1, 6 + ((rnd() * 8) | 0)), offers = tradeOffers();
   trader = { kind: 'trader', type: 'marchand', x: p[0], y: p[1], sx: p[0], sy: p[1], state: 'in', t: 75, offers, ph: 0, flip: false };
   aimTrader();
 }
@@ -2064,6 +2068,25 @@ async function start() {
     B, U, N, PC, EC, NODE, TECH, T, hpOf, atkOf, bmax, sndCount, SND, lineTiles, startPlacing, setGhost, confirmPlacing, findPath, isMuted: () => muted, key, cam, toTile, toScreen, select, setScene, startRaid, spawnTrader, doTrade, sendMarch, draw, stored, tap, order, selectBox,
     spawn, spread, addFoe, placeBuilding, orderGather, orderFarm, orderMove, orderAttack, orderBuild, see, age, popUsed, popCap, armyCount, snapshot,
     issue, applyCmd, replaySiege, settle, judge, AGE_COST, AGE_TIME, BUILD_ORDER,
+    // Règles rejouées par le serveur pour le royaume officiel. Chaque appel pose son propre état et son propre tirage, puis les retire.
+    offresMarchand(graine) { rng0 = rng(graine); const o = tradeOffers(); rng0 = null; return o; },
+    carte(graine, vaincus) { // lieux de la carte du monde d'un royaume : identifiant, type, niveau, garnison, butin, trajet
+      const keep = S, st = newState(); st.seed = graine; st.w.nodes = {}; for (const k in vaincus || {}) st.w.nodes[k] = { k: vaincus[k] };
+      S = st; genWorld();
+      const out = W.nodes.map((n) => ({ id: n.id, type: n.type, niveau: nodeLvl(n), garnison: garrison(n), butin: lootOf(n), trajet: travelTime(n) }));
+      S = keep; if (keep) genWorld();
+      return out;
+    },
+    expedition(o) { // o = { graine, vaincus, noeud, armee, heros, herosNiv, tech, tirage } : bataille calculée, résultat seulement
+      const keep = S, st = newState(); st.seed = o.graine; st.hero.lvl = o.herosNiv || 1; st.w.nodes = {};
+      for (const k in o.vaincus || {}) st.w.nodes[k] = { k: o.vaincus[k] };
+      for (const k of o.tech || []) if (TECH[k]) st.tech[k] = 1;
+      S = st; genWorld();
+      const n = W.nodes.find((x) => x.id === o.noeud); let res = null;
+      if (n) { rng0 = rng(o.tirage); const b = battle(o.armee, n, !!o.heros); rng0 = null; res = { type: n.type, trajet: travelTime(n), victoire: b.win, restants: b.left, pertes: b.lost, butin: b.win ? lootOf(n) : null }; }
+      S = keep; if (keep) genWorld();
+      return res;
+    },
     ecoRates(list) { // cadences maximales de l'économie pour un jeu de recherches donné : sert au serveur à borner les récoltes
       const keep = S.tech; S.tech = {}; for (const k of list || []) if (TECH[k]) S.tech[k] = 1;
       const r = { carry: carryCap(), food: 1 / gatherTime('food'), wood: 1 / gatherTime('wood'), stone: 1 / gatherTime('stone'), gold: 1 / gatherTime('gold'), farm: farmRate() };
