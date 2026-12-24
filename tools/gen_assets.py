@@ -575,6 +575,63 @@ def cloture():
     return s
 
 
+# ---------------------------------------------------------------- ennemis et carte du monde
+DARK, NIGHT, BONE = '#77738a', '#3d3350', '#e9e4d4'
+
+
+def camp():
+    s = B()
+    s.ground(-30, -30, 30, 30)
+    for x in range(-26, 27, 8):
+        s.cyl(x, -26, 0, 22, 3, WOOD_D)
+    for y in range(-18, 27, 8):
+        s.cyl(-26, y, 0, 22, 3, WOOD_D)
+    s.gable(-16, -14, 8, 10, 0, 30, '#a39a84', 'x', NIGHT, 0)
+    s.box(12, -20, 0, 24, -8, 11, WOOD)
+    flag(s, 14, 14, 0, 52, 20, '#2f2a36')
+    s.raw('<circle cx="%g" cy="%g" r="3.2" fill="%s"/>' % (s.P(24, 14, 44) + (BONE,)))
+    for y in (-18, -10, 18, 26):
+        s.cyl(26, y, 0, 18, 3, WOOD_D)
+    for x in (-18, -10, -2, 18):
+        s.cyl(x, 26, 0, 18, 3, WOOD_D)
+    return s
+
+
+def forteresse():
+    s = Sprite(320, 368, 160, 272)
+    s.ground(-62, -62, 64, 64)
+    def tower(x, y):
+        s.box(x, y, 0, x + 22, y + 22, 66, DARK)
+        s.quadL(x + 8, x + 14, 40, 54, y + 22, '#241f2a')
+        s.hip(x, y, x + 22, y + 22, 66, 24, NIGHT, 3)
+    tower(-54, -54)
+    s.box(-46, -46, 0, 46, 46, 36, DARK)
+    s.quadL(-12, 12, 0, 26, 46, '#241f2a')
+    for x in (-40, -24, 24):
+        s.box(x, 40, 36, x + 10, 46, 43, DARK)
+    for y in (-40, -24, -8, 8, 24):
+        s.box(40, y, 36, 46, y + 10, 43, DARK)
+    s.box(-22, -22, 36, 22, 22, 92, DARK)
+    s.quadL(-6, 6, 60, 78, 22, '#241f2a')
+    s.quadR(-6, 6, 60, 78, 22, '#241f2a', 0.8)
+    s.hip(-22, -22, 22, 22, 92, 30, NIGHT, 4)
+    flag(s, 0, 0, 122, 156, 24, '#2f2a36')
+    tower(32, -54)
+    tower(-54, 32)
+    tower(32, 32)
+    return s
+
+
+def montagne():
+    s = B()
+    s.ground(-30, -30, 32, 32, 0.22)
+    s.rock(14, -14, 18, 34, STONE_D, 11)
+    s.rock(-6, -2, 28, 62, STONE_D, 8)
+    s.rock(-9, -5, 13, 14, '#eef3f4', 8, 54)
+    s.rock(12, 16, 12, 16, STONE_D, 6)
+    return s
+
+
 CATALOG = [
     # id, fonction, categorie, nom, role, ancre (ox, oy), emprise en tuiles
     ('donjon', donjon, 'batiments', 'Donjon', 'Centre de l\'empire · 2 × 2 tuiles', 2),
@@ -585,6 +642,8 @@ CATALOG = [
     ('caserne', caserne, 'batiments', 'Caserne', 'Forme les troupes', 1),
     ('tour', tour, 'batiments', 'Tour de guet', 'Défense · vision', 1),
     ('chantier', chantier, 'batiments', 'Chantier', 'État en construction', 1),
+    ('camp', camp, 'batiments', 'Camp de brigands', 'Ennemi · carte du monde', 1),
+    ('forteresse', forteresse, 'batiments', 'Forteresse noire', 'Ennemi · 2 × 2 tuiles', 2),
     ('charrette', charrette, 'vehicules', 'Charrette à bras', 'Transport léger des ressources', 1),
     ('chariot', chariot, 'vehicules', 'Chariot bâché', 'Convoi de ravitaillement', 1),
     ('catapulte', catapulte, 'vehicules', 'Catapulte', 'Siège · dégâts de zone', 1),
@@ -601,6 +660,7 @@ CATALOG = [
     ('feu', feu, 'props', 'Feu de camp', 'Point de ralliement', 1),
     ('banniere', banniere, 'props', 'Bannière', 'Marqueur de faction', 1),
     ('cloture', cloture, 'props', 'Clôture', 'Délimitation', 1),
+    ('montagne', montagne, 'props', 'Montagne', 'Relief de la carte du monde', 1),
 ]
 
 PERSOS = [
@@ -610,6 +670,8 @@ PERSOS = [
     ('archer', 'Archer', 'Tir à distance'),
     ('chevalier', 'Chevalier', 'Héros · commandant'),
     ('marchand', 'Marchand', 'Commerce · or'),
+    ('brigand', 'Brigand', 'Ennemi · pillard'),
+    ('brute', 'Brute', 'Ennemi · élite'),
 ]
 
 

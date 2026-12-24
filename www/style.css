@@ -75,3 +75,23 @@ dialog h2 { margin: 0 0 4px; font-size: 20px; } dialog h3 { font-size: 14px; mar
 .sw.on { outline: 3px solid var(--text); outline-offset: 2px; }
 dialog .row { justify-content: space-between; }
 #loading { position: fixed; inset: 0; display: grid; place-items: center; background: var(--bg); font-weight: 600; color: var(--muted); }
+
+/* combat et carte du monde */
+.icon.wide { width: auto; padding: 0 12px; display: flex; gap: 6px; align-items: center; font: inherit; font-weight: 700; font-size: 14px; }
+.dot.army { background: #c3ccd0; border-radius: 3px; transform: rotate(45deg) scale(.8); }
+.chip.raid { padding-left: 11px; color: var(--muted); font-size: 13px; }
+.chip.raid.hot { color: #fff; background: #8a2b1f; border-color: #ff8a73; }
+body.world #build, body.world #place { display: none; }
+body.world #panel { bottom: calc(14px + var(--sb)); }
+.steps { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.stepper { display: flex; align-items: center; gap: 10px; }
+.stepper span { flex: 1; text-align: center; font-size: 15px; }
+.stepper .btn { width: 52px; font-size: 22px; }
+.btn small { font-weight: 500; font-size: 12px; color: var(--muted); }
+#panel p .cost { display: inline-flex; vertical-align: middle; }
+#report h2.win { color: var(--ok); } #report h2.lose { color: var(--bad); }
+#report p { margin: 4px 0 12px; }
+#report dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; margin: 0 0 14px; font-size: 15px; }
+#report dt { color: var(--muted); } #report dd { margin: 0; font-weight: 600; }
+#report .cost { justify-content: flex-start; font-size: 14px; }
+@media (max-width: 520px) { .icon.wide span { display: none; } .icon.wide { width: 48px; padding: 0; justify-content: center; } }

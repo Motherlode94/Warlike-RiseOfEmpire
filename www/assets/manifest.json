@@ -71,6 +71,28 @@
    "ay": 138,
    "size": 1
   },
+  "brigand": {
+   "file": "brigand.svg",
+   "cat": "personnages",
+   "name": "Brigand",
+   "role": "Ennemi · pillard",
+   "w": 120,
+   "h": 165,
+   "ax": 60,
+   "ay": 138,
+   "size": 1
+  },
+  "brute": {
+   "file": "brute.svg",
+   "cat": "personnages",
+   "name": "Brute",
+   "role": "Ennemi · élite",
+   "w": 120,
+   "h": 165,
+   "ax": 60,
+   "ay": 138,
+   "size": 1
+  },
   "donjon": {
    "file": "donjon.svg",
    "cat": "batiments",
@@ -158,6 +180,28 @@
    "ax": 96,
    "ay": 160,
    "size": 1
+  },
+  "camp": {
+   "file": "camp.svg",
+   "cat": "batiments",
+   "name": "Camp de brigands",
+   "role": "Ennemi · carte du monde",
+   "w": 192,
+   "h": 224,
+   "ax": 96,
+   "ay": 160,
+   "size": 1
+  },
+  "forteresse": {
+   "file": "forteresse.svg",
+   "cat": "batiments",
+   "name": "Forteresse noire",
+   "role": "Ennemi · 2 × 2 tuiles",
+   "w": 320,
+   "h": 368,
+   "ax": 160,
+   "ay": 272,
+   "size": 2
   },
   "charrette": {
    "file": "charrette.svg",
@@ -333,6 +377,17 @@
    "h": 160,
    "ax": 64,
    "ay": 120,
+   "size": 1
+  },
+  "montagne": {
+   "file": "montagne.svg",
+   "cat": "props",
+   "name": "Montagne",
+   "role": "Relief de la carte du monde",
+   "w": 192,
+   "h": 224,
+   "ax": 96,
+   "ay": 160,
    "size": 1
   }
  }

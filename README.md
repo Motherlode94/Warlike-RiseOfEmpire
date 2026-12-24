@@ -2,7 +2,7 @@
 
 Jeu de stratégie / gestion médiéval en vue 3/4 isométrique, pensé pour l'écran tactile (téléphone Android et navigateur).
 
-État : **prototype 0.1** jouable.
+État : **prototype 0.2** jouable.
 
 ## Ce qui est jouable
 
@@ -13,11 +13,14 @@ Jeu de stratégie / gestion médiéval en vue 3/4 isométrique, pensé pour l'é
 - Amélioration des bâtiments jusqu'au niveau 5, démolition avec remboursement de moitié.
 - Récolte directe des arbres et rochers en les touchant.
 - Caserne : formation de lanciers et d'archers avec file d'attente.
-- Huit objectifs guidés avec récompense en or.
+- Caserne niveau 2 : catapultes, utiles contre les remparts.
+- **Raids** : des brigands attaquent régulièrement le royaume ; soldats, tours de guet et donjon les combattent en temps réel, sinon ils pillent les réserves.
+- **Carte du monde** (bouton en haut à droite) : onze camps de brigands et la Forteresse noire à attaquer en expédition, avec choix des troupes, temps de trajet, rapport de bataille et butin. Les camps détruits reviennent plus forts.
+- Onze objectifs guidés avec récompense en or.
 - Vie du village : villageois, bâtisseurs, soldats et charrettes se déplacent entre les bâtiments.
 - Couleur de faction au choix (menu), sauvegarde automatique sur l'appareil, production pendant l'absence (1 h max).
 
-Pas encore fait : combat et ennemis, carte du monde, recherche, son, évitement d'obstacles pour les personnages.
+Pas encore fait : autres joueurs et alliances, héros, recherche, son, évitement d'obstacles pour les personnages.
 
 ## Lancer le jeu
 
@@ -46,18 +49,19 @@ Le workflow `.github/workflows/android.yml` construit un APK de debug à chaque 
 
 ## Assets
 
-Tous les sprites sont des SVG dans `www/assets/sprites/` (30 au départ) :
+Tous les sprites sont des SVG dans `www/assets/sprites/` (35 au départ) :
 
 | Catégorie | Sprites |
 | --- | --- |
 | Personnages | villageois, bâtisseur, lancier, archer, chevalier, marchand |
+| Ennemis et monde | brigand, brute, camp de brigands, forteresse noire (2 × 2), montagne |
 | Véhicules | charrette à bras, chariot bâché, catapulte, bélier |
 | Bâtiments | donjon (2 × 2), maison, ferme, scierie, carrière, caserne, tour de guet, chantier |
 | Props | sapin, chêne, rocher, tas de bois, tas de pierre, caisse, tonneau, coffre d'or, puits, feu de camp, bannière, clôture |
 
 - Projection 2:1, tuile de 128 × 64 px, contour 3 px, aplats sans dégradé.
 - La couleur de faction `#c8452f` est remplacée à la volée par le jeu.
-- Bâtiments, véhicules et props sont générés par `tools/gen_assets.py` (`npm run assets`) ; modifier le script puis le relancer pour ajouter ou corriger un sprite. Les six personnages sont dessinés à la main.
+- Bâtiments, véhicules et props sont générés par `tools/gen_assets.py` (`npm run assets`) ; modifier le script puis le relancer pour ajouter ou corriger un sprite. Les personnages et les deux ennemis sont dessinés à la main.
 - `www/assets/manifest.json` décrit chaque sprite (taille, point d'ancrage, catégorie).
 
 ## Organisation
