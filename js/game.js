@@ -35,7 +35,7 @@ const B = {
   carriere:   { name: 'Carrière', size: 1, cost: { wood: 80 }, time: 12, hp: 500, hit: 75, sight: 4, age: 1, drop: ['stone', 'gold'] },
   caserne:    { name: 'Caserne', size: 1, cost: { wood: 150 }, time: 18, hp: 1200, hit: 85, sight: 5, age: 1, train: ['lancier', 'archer', 'catapulte'] },
   tour:       { name: 'Tour de guet', size: 1, cost: { wood: 40, stone: 120 }, time: 16, hp: 1000, hit: 150, sight: 8, age: 2, shoot: [5.5, 10] },
-  forteresse: { name: 'Forteresse ennemie', size: 2, hp: 3000, hit: 190, shoot: [5, 8] },
+  forteresse: { name: 'Forteresse ennemie', size: 2, hp: 2600, hit: 190, shoot: [5, 8] },
   camp:       { name: 'Camp ennemi', size: 1, hp: 700, hit: 80 },
 };
 const BUILD_ORDER = ['maison', 'ferme', 'scierie', 'carriere', 'caserne', 'tour'];
@@ -473,8 +473,9 @@ function actUnit(u, dt) {
     if (isB ? !S.foe.b.includes(t) : !foes.includes(t)) { // cible détruite : reprend l'assaut interrompu, sinon repos
       u.ord = o.then && S.foe.b.includes(o.then) ? { k: 'attack', t: o.then } : { k: 'idle' }; u.dt = null; return;
     }
-    if (isB && !d.siege && u.by && foes.includes(u.by) && dist(u, u.by) < 3) { // attaqué pendant un assaut : riposte, puis reprend
-      u.ord = { k: 'attack', t: u.by, then: t }; u.dt = null; return;
+    if (isB && !d.siege) { // pendant un assaut, les soldats se défendent contre la garnison qui approche, puis reprennent
+      const g = nearestOf(foes.filter(seen), u, 2.6);
+      if (g) { u.ord = { k: 'attack', t: g, then: t }; u.dt = null; return; }
     }
     const c = isB ? bc(t) : t, gap = dist(u, c) - (isB ? B[t.type].size * 0.5 : 0);
     if (gap <= d.range + 0.1) { if (u.cd <= 0) { u.cd = d.cd; hit(u, t); } }
@@ -587,7 +588,7 @@ function tickFoe(dt) {
     S.foe.guardT = 9;
     if (foes.filter((f) => f.mode === 'guard').length < guardCap()) {
       const p = pickOne(freeAround(EC[0], EC[1], 2, 1, 4)) || nearFree(EC[0] + 2, EC[1] + 2);
-      addFoe(Math.random() < 0.22 ? 'brute' : 'brigand', p[0], p[1], 'guard');
+      addFoe(Math.random() < 0.18 ? 'brute' : 'brigand', p[0], p[1], 'guard');
     }
   }
   if (!raidOn) {
