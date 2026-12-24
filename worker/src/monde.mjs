@@ -31,6 +31,7 @@ function cleanLog(log) { // journal d'ordres : forme stricte, borné
   return res;
 }
 
+class Annule extends Error {}
 class Refus extends Error { constructor(i, m) { super(m); this.i = i; this.refus = m; } }
 
 export class Monde extends DurableObject {
@@ -95,7 +96,8 @@ export class Monde extends DurableObject {
       const R = await getEngine(), n = int(b.n, 1, 120), lvl = int(b.niveau || 2, 1, 4), pre = typeof b.prefixe === 'string' && /^[a-z0-9]{1,12}$/.test(b.prefixe) ? b.prefixe : 'r';
       this.tx(() => { for (let i = 0; i < n; i++) {
         const id = 'test-' + pre + '-' + i, snap = R.botSnap(lvl), st = royaumeNeuf(R, now);
-        Object.assign(st, { res: { food: 4000, wood: 4000, stone: 4000, gold: 4000 }, age: 3, essai: true, b: snap.b.map((x, k) => ({ id: k + 1, type: x[0], x: x[1], y: x[2], fin: 0 })), nid: snap.b.length + 1,
+        Object.assign(st, { graine: snap.seed, res: { food: 4000, wood: 4000, stone: 4000, gold: 4000 }, age: 3, essai: true, // carte fixe : tous les royaumes d'essai livrent le même combat, ce qui rend les mesures de charge comparables d'un passage à l'autre
+          b: snap.b.map((x, k) => ({ id: k + 1, type: x[0], x: x[1], y: x[2], fin: 0 })), nid: snap.b.length + 1,
           unites: { villageois: 5, lancier: 22 + (snap.army.lancier || 0), archer: 8 + (snap.army.archer || 0), catapulte: 3 }, garnison: { lancier: snap.army.lancier || 0, archer: snap.army.archer || 0 } });
         this.sql.exec('INSERT INTO officiel (id, etat, version, maj) VALUES (?, ?, 1, ?) ON CONFLICT(id) DO UPDATE SET etat = excluded.etat, version = 1, maj = excluded.maj', id, JSON.stringify(st), now);
         this.sql.exec('DELETE FROM eco WHERE royaume = ?', id); this.sql.exec('DELETE FROM eco_lot WHERE royaume = ?', id);
@@ -112,13 +114,7 @@ export class Monde extends DurableObject {
         livre: this.sql.exec('SELECT sid, attaquant, etoiles, butin FROM livre WHERE cible = ?', b.id).toArray().map((l) => ({ ...l, butin: JSON.parse(l.butin) })) });
     }
     if (op === 'integrite') return this.integrite(b);
-    if (op === 'calcul') { // temps de calcul dans l'objet : n rejeux d'affilée, puis un passage par l'horloge pour qu'elle avance
-      const R = await getEngine(), cases = corpusCases(R), n = int(b.n || 1, 1, 2000), from = int(b.i || 0, 0, cases.length - 1);
-      await scheduler.wait(1); const t0 = Date.now(); let ticks = 0;
-      for (let k = 0; k < n; k++) ticks += R.replaySiege(cases[(from + k) % cases.length]).ticks;
-      await scheduler.wait(1); // sur Cloudflare l'horloge d'un Worker est figée pendant le calcul : elle ne se remet à l'heure qu'après une attente
-      return out({ n, ticks, calcul_ms: Math.max(0, Date.now() - t0 - 1) });
-    }
+    if (op === 'calcul' || op === 'profil') return this.profil(op, b);
     if (op === 'corpus') { // déterminisme : un assaut de référence rejoué ici doit donner le résultat enregistré dans le dépôt
       const R = await getEngine(), cases = corpusCases(R), gold = JSON.parse(GOLD_TEXT), i = int(b.i, 0, cases.length - 1);
       const r = R.replaySiege(cases[i]);
@@ -215,6 +211,39 @@ export class Monde extends DurableObject {
     for (const e of effets) this.ecrire(id, now, s.v, appareil, e, s);
   }
 
+  // ---- mesures de temps. Sur Cloudflare, l'horloge d'un Worker est figée pendant un calcul et ne se remet à l'heure qu'après
+  // une vraie entrée-sortie : un minuteur ne suffit pas. On lit donc une clé du KV (lecture seule) avant et après chaque phase.
+  // Ce n'est pas le temps CPU natif : c'est une durée d'horloge, qui inclut la lecture du KV ; son coût est mesuré à part et retranché.
+  async top() { if (this.env.KV) await this.env.KV.get('roe:horloge'); else await scheduler.wait(1); return Date.now(); }
+  async profil(op, b) {
+    const R = await getEngine(), cases = corpusCases(R), n = int(b.n || 1, 1, 200), from = int(b.i || 0, 0, cases.length - 1);
+    const a0 = await this.top(), a1 = await this.top(), a2 = await this.top(), horloge = Math.min(a1 - a0, a2 - a1); // coût d'un top d'horloge à vide
+    let t = await this.top(), ticks = 0;
+    for (let k = 0; k < n; k++) ticks += R.replaySiege(cases[(from + k) % cases.length]).ticks;
+    const rejeu = (await this.top()) - t;
+    const res = { n, ticks, horloge_ms: horloge, rejeu_ms: Math.max(0, rejeu - horloge), calcul_ms: Math.max(0, rejeu - horloge), horloge_fiable: rejeu > 0 || horloge > 0 };
+    if (op === 'profil') { // la partie stockage d'une conclusion d'assaut, rejouée à blanc sur deux royaumes d'essai réservés, puis annulée
+      const now = Date.now(), ids = ['test-profil-a', 'test-profil-b'], m = int(b.m || 20, 1, 100);
+      this.tx(() => { for (const id of ids) if (!this.one('SELECT id FROM officiel WHERE id = ?', id)) { const st = royaumeNeuf(R, now); st.res = { food: 4000, wood: 4000, stone: 4000, gold: 4000 }; this.sql.exec('INSERT INTO officiel (id, etat, version, maj) VALUES (?, ?, 1, ?)', id, JSON.stringify(st), now); this.ecrire(id, now, 1, 'profil', { op: 'creation', delta: { ...st.res } }, st); } });
+      t = await this.top();
+      for (let k = 0; k < m; k++) { const A = this.charger(R, ids[0], now), T = this.charger(R, ids[1], now); if (!A || !T) throw new Error('royaumes de profil absents'); }
+      const lecture = (await this.top()) - t;
+      t = await this.top();
+      for (let k = 0; k < m; k++) { try { this.tx(() => { // mêmes écritures qu'une conclusion, puis retour arrière : rien ne reste
+        const A = this.charger(R, ids[0], now), T = this.charger(R, ids[1], now);
+        this.sql.exec('INSERT INTO livre (sid, cible, attaquant, etoiles, butin, quand) VALUES (?, ?, ?, 0, ?, ?)', 'profil' + k, ids[1], ids[0], '{}', now);
+        this.enregistrer(ids[1], T.s, now, 'profil', [{ op: 'pillage', delta: { gold: -1 } }]); this.enregistrer(ids[0], A.s, now, 'profil', [{ op: 'butin-assaut', delta: { gold: 1 } }]);
+        this.statut(ids[0]); this.sql.exec('UPDATE royaume SET trophees = trophees + 0 WHERE id = ?', ids[0]);
+        throw new Annule();
+      }); } catch (e) { if (!(e instanceof Annule)) throw e; } }
+      const ecriture = (await this.top()) - t;
+      Object.assign(res, { m, lecture_ms: Math.max(0, lecture - horloge) / m, transaction_ms: Math.max(0, ecriture - horloge) / m,
+        lignes: { officiel: this.one('SELECT COUNT(*) n FROM officiel').n, eco: this.one('SELECT COUNT(*) n FROM eco').n, session: this.one('SELECT COUNT(*) n FROM session').n, livre: this.one('SELECT COUNT(*) n FROM livre').n, eco_lot: this.one('SELECT COUNT(*) n FROM eco_lot').n },
+        octets: this.ctx.storage.sql.databaseSize });
+    }
+    return out(res);
+  }
+
   statut(id) { // bouclier, trophées et verrou d'un royaume (créés à la demande)
     this.sql.exec("INSERT INTO royaume (id, snap, age) VALUES (?, '{}', 1) ON CONFLICT(id) DO NOTHING", id);
     return this.one('SELECT * FROM royaume WHERE id = ?', id);
@@ -280,6 +309,7 @@ export class Monde extends DurableObject {
     if ((log.length ? log[log.length - 1].t : 0) * R.STEP * 1000 > now - s.debut + 5000) return out({ error: 'journal d\'ordres en avance sur l\'horloge' }, 400);
     const r = R.replaySiege({ snap: d.snap, loot: d.loot, army: d.army, hero: false, tech: d.tech || [], age: d.age, heroLvl: 1, seed: d.seed, log });
     const res = { stars: r.stars, loot: r.loot, left: r.left, frac: r.frac, ticks: r.ticks };
+    console.log(JSON.stringify({ roe: 'conclure', tours: r.ticks, etoiles: r.stars })); // repère dans les journaux : cette exécution de l'objet affiche son temps CPU natif
     return this.tx(() => {
       const A = this.charger(R, s.attaquant, now), T = this.charger(R, s.cible, now);
       if (!A || !T) throw new Error('royaume officiel disparu en cours d\'assaut');

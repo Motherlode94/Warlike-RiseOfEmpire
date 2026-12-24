@@ -55,7 +55,8 @@ async function main() {
   exige(/Contrôles : \d+ réussis, 0 échoués/.test(out.textContent) && els.copy.disabled === false && els.again.disabled === true && els.run.disabled === false, 'Lancer la certification : « ' + out.textContent.slice(0, 300) + ' »');
   const n = Number(out.textContent.match(/Contrôles : (\d+) réussis/)[1]);
   exige(n >= 147, 'la certification devrait garder au moins 147 contrôles, trouvé ' + n);
-  out.textContent = ''; await els.probe.onclick(); exige(/2 rejeux : \d+ ms de calcul/.test(out.textContent) && /4 rejeux : \d+ ms de calcul/.test(out.textContent) && /objet joignable/.test(out.textContent), 'Sonder la limite de calcul : « ' + out.textContent + ' »');
+  exige(els.probe.dataset.paliers === '2,4' && /data-paliers="5,10,20"/.test(html), 'la page ne doit proposer que des charges prudentes');
+  out.textContent = ''; await els.probe.onclick(); exige(/2 rejeux : /.test(out.textContent) && /4 rejeux : /.test(out.textContent) && /ms de réponse/.test(out.textContent) && /objet joignable/.test(out.textContent), 'Mesure de calcul prudente : « ' + out.textContent + ' »');
   await els.copy.onclick(); exige(globalThis.__copie === out.textContent && !globalThis.__copie.includes(TOKEN), 'Copier le rapport : texte absent ou contenant le jeton');
   const avant = out.textContent; await els.wipe.onclick(); exige(/effacés/.test(out.textContent) && out.textContent !== avant, 'Vider : « ' + out.textContent + ' »');
   out.textContent = ''; await els.check.onclick(); exige(out.textContent.includes(jeton), 'la purge a effacé le marqueur');

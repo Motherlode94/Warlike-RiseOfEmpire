@@ -2083,7 +2083,7 @@ async function start() {
       for (const k of o.tech || []) if (TECH[k]) st.tech[k] = 1;
       S = st; genWorld();
       const n = W.nodes.find((x) => x.id === o.noeud); let res = null;
-      if (n) { rng0 = rng(o.tirage); const b = battle(o.armee, n, !!o.heros); rng0 = null; res = { type: n.type, trajet: travelTime(n), victoire: b.win, restants: b.left, pertes: b.lost, butin: b.win ? lootOf(n) : null }; }
+      if (n) { rng0 = rng(o.tirage); const b = battle(o.armee, n, !!o.heros); rng0 = null; res = { type: n.type, niveau: nodeLvl(n), trajet: travelTime(n), victoire: b.win, restants: b.left, pertes: b.lost, butin: b.win ? lootOf(n) : null }; }
       S = keep; if (keep) genWorld();
       return res;
     },

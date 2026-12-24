@@ -12,7 +12,7 @@ export function royaumeNeuf(R, now) { // mêmes conditions de départ que le jeu
   return { v: 1, res: { food: 200, wood: 200, stone: 100, gold: 100 }, age: 1, ageFin: 0, nid: 2,
     b: [{ id: 1, type: 'donjon', x: R.PC[0], y: R.PC[1], fin: 0 }], unites: { villageois: 3, lancier: 0, archer: 0, catapulte: 0 },
     file: [], tech: [], recherche: [], t: now, cree: now,
-    graine: 1 + Math.floor(Math.random() * 2e9), vaincus: {}, repos: {}, marches: [], mid: 1, marche: { passage: -1, pris: [0, 0, 0] }, heros: { niv: 1, parti: false }, assaut: null };
+    graine: 1 + Math.floor(Math.random() * 2e9), vaincus: {}, repos: {}, marches: [], mid: 1, marche: { passage: -1, pris: [0, 0, 0] }, heros: { niv: 1, xp: 0, parti: false }, assaut: null };
 }
 const fait = (b, now) => b.fin <= now;
 const refus = (m) => ({ refus: m });
@@ -35,10 +35,13 @@ export function avancer(R, s, now) { // ce que l'horloge du serveur a fait mûri
   if (s.ageFin && s.ageFin <= now) { s.age++; s.ageFin = 0; faits.push({ op: 'age-atteint', age: s.age }); }
   for (const m of s.marches.filter((x) => x.retour <= now)) { // expéditions rentrées : survivants rendus, butin crédité
     for (const u of UNITES_ARMEE) s.unites[u] += m.restants[u] || 0;
-    if (m.heros) s.heros.parti = false;
+    if (m.heros) { // le chevalier rentre ; vainqueur, il gagne l'expérience du lieu (mêmes règles que le jeu : niveau suivant à 4 x niveau, dix niveaux)
+      s.heros.parti = false;
+      if (m.victoire) { s.heros.xp = (s.heros.xp || 0) + (m.niveau || 1); while (s.heros.niv < 10 && s.heros.xp >= 4 * s.heros.niv) { s.heros.xp -= 4 * s.heros.niv; s.heros.niv++; } }
+    }
     const d = {}; if (m.butin) for (const k of RES) if (m.butin[k]) { s.res[k] += m.butin[k]; d[k] = m.butin[k]; }
     if (m.victoire) { s.vaincus[m.noeud] = (s.vaincus[m.noeud] || 0) + 1; s.repos[m.noeud] = m.arrivee + (REPOS[m.type] || REPOS.camp); }
-    faits.push({ op: m.victoire ? 'expedition-victoire' : 'expedition-defaite', delta: d, noeud: m.noeud, pertes: m.pertes });
+    faits.push({ op: m.victoire ? 'expedition-victoire' : 'expedition-defaite', delta: d, noeud: m.noeud, pertes: m.pertes, heros: m.heros ? { niv: s.heros.niv, xp: s.heros.xp } : null });
   }
   s.marches = s.marches.filter((x) => x.retour > now);
   return faits;
@@ -135,7 +138,7 @@ export function appliquer(R, s, c, now) { // une commande : modifie s et renvoie
     if (!r) return refus('lieu inconnu');
     for (const u of UNITES_ARMEE) s.unites[u] -= armee[u];
     if (heros) s.heros.parti = true;
-    const m = { id: s.mid++, noeud: c.noeud, type: r.type, armee, heros, depart: now, arrivee: now + r.trajet * 1000, retour: now + 2 * r.trajet * 1000, victoire: r.victoire, restants: r.restants, pertes: r.pertes, butin: r.butin };
+    const m = { id: s.mid++, noeud: c.noeud, type: r.type, niveau: r.niveau, armee, heros, depart: now, arrivee: now + r.trajet * 1000, retour: now + 2 * r.trajet * 1000, victoire: r.victoire, restants: r.restants, pertes: r.pertes, butin: r.butin };
     s.marches.push(m);
     return { op: 'expedition', delta: {}, marche: m.id, retour: m.retour };
   }

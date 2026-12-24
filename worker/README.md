@@ -110,11 +110,17 @@ Si la charge l'exigeait, la répartition se ferait par groupes de royaumes, un o
 
 `package-lock.json` est versionné et l'installation se fait par `npm ci`. Le seul paquet de développement est `wrangler`. Audit du 24 décembre 2026 : les quatre alertes de sévérité élevée (sharp, undici, ws, miniflare) venaient toutes de l'émulateur `miniflare` 4, installé pour le premier prototype et jamais présent dans le Worker déployé. Il a été retiré, puisque les essais passent par `wrangler dev` ; `npm audit` ne signale plus rien. Aucun `npm audit fix --force` n'a été lancé.
 
-## Temps de calcul
+## Temps : ce qui se mesure, et où
 
-Dans les journaux Cloudflare, la ligne du Worker frontal (modèle d'exécution « stateless ») n'affiche que son propre calcul, 0 à 1 ms : il ne fait que passer la requête. Le calcul du rejeu a lieu dans le Durable Object.
+| Grandeur | Où la lire |
+| --- | --- |
+| CPU du Worker frontal | Journaux Cloudflare du Worker, exécutions « stateless » : 0 à 1 ms, il ne fait que passer la requête |
+| CPU du Durable Object | Journaux Cloudflare, exécutions de l'objet `Monde`. Chaque conclusion d'assaut y écrit `{"roe":"conclure",…}` : la ligne qui porte ce message affiche le temps CPU natif du rejeu |
+| Temps de réponse HTTP | Mesuré par la certification, depuis le navigateur |
+| Attente et contention | L'objet traite ses requêtes une à une : sous charge, le temps de réponse d'une requête est la somme des calculs passés avant elle |
+| Transactions SQLite | Opération `profil` : lectures des deux royaumes et transaction complète d'une conclusion, rejouées à blanc puis annulées |
 
-Deux mesures sont faites dans l'objet lui-même :
+Le code ne peut pas lire le CPU natif. Sur Cloudflare l'horloge d'un Worker est figée pendant un calcul, et un simple minuteur ne la remet pas à l'heure : la première instrumentation rendait 0 ms partout. La mesure actuelle encadre chaque phase par une lecture du KV, qui est une vraie entrée-sortie. Si l'horloge reste figée malgré cela, le scénario est déclaré non concluant, jamais réussi.
 
-- l'opération `calcul` rejoue des assauts de référence et rend le temps écoulé. L'horloge d'un Worker est figée pendant un calcul ; elle se remet à l'heure après une attente, d'où une attente avant et après la mesure. Le scénario « Temps de calcul dans l'objet » en tire médiane, p95 et maximum ;
-- le bouton **Sonder la limite de calcul** envoie des charges croissantes dans une seule requête, jusqu'au premier refus.
+Mesures locales du 24 décembre 2026, charge identique (carte fixe pour les royaumes d'essai) : rejeu médian 26 ms ; lectures 0,05 ms ; transaction complète d'une conclusion 0,15 ms ; 50 assauts simultanés 1,1 s ; 20 simultanés, trois passages : 453, 454, 444 ms. Le rejeu représente plus de 98 % du temps, le stockage moins de 1 %.
+

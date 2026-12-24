@@ -255,6 +255,10 @@ export const SCENARIOS = [
     x.egal('Pendant le trajet du retour : ni troupes ni butin', [0, e0.res.gold], [e.unites.lancier, e.res.gold]);
     e = await c.lire(m.retour + 1000); t = m.retour + 1000;
     x.egal('Au retour : les survivants calculés par le serveur rentrent, le chevalier aussi', [m.restants.lancier, m.restants.archer, m.restants.catapulte, false, 0], [e.unites.lancier, e.unites.archer, e.unites.catapulte, e.heros.parti, e.marches.length]);
+    let niv = 1, xp = m.victoire ? camp.niveau : 0; while (niv < 10 && xp >= 4 * niv) { xp -= 4 * niv; niv++; }
+    x.egal('Chevalier : expérience du lieu (niveau ' + camp.niveau + ') gagnée si victoire, niveau recalculé par le serveur', [niv, xp], [e.heros.niv, e.heros.xp]);
+    const relu = await c.lire(t + 5000), rejoue = await c.envoyer([{ k: 'expedition', noeud: camp.id, armee, heros: true }], t + 5000, lot), relu2 = await c.lire(t + 6000);
+    x.egal('… relire le royaume ou renvoyer le lot ne redonne ni expérience ni butin', [niv, xp, e.res.gold, true], [relu2.heros.niv, relu2.heros.xp, relu2.res.gold, rejoue.rejoue === true && relu.heros.xp === xp]);
     x.egal('Troupes : départ = survivants + pertes', armee, { lancier: m.restants.lancier + m.pertes.lancier, archer: m.restants.archer + m.pertes.archer, catapulte: m.restants.catapulte + m.pertes.catapulte });
     const gain = m.victoire ? m.butin : { food: 0, wood: 0, stone: 0, gold: 0 };
     x.egal('Butin : celui du lieu si victoire, rien sinon ; les 99999 du navigateur sont ignorés', [e0.res.food + gain.food, e0.res.gold + gain.gold], [e.res.food, e.res.gold]);
@@ -284,14 +288,15 @@ export const SCENARIOS = [
     x.egal('Session jamais conclue : armée absente pendant la session, rendue à l\'expiration', [200, d0.unites.lancier - ARMY.lancier, d0.unites.lancier, null], [s3.status, d1.unites.lancier, d2.unites.lancier, d2.assaut]);
     x.egal('… et la conclusion tardive ne rapporte rien', [410, d0.res.gold], [(await x.call('conclure', { id: id(5), sid: s3.sid, log: LOG, now: now + 902e3 })).status, (await x.call('etat', { id: id(5), now: now + 903e3 })).res.gold]);
   } },
-  { id: 'calcul', nom: 'Temps de calcul dans l\'objet', async run(x) {
-    const ms = []; let ok = 0;
-    for (let i = 0; i < 24; i++) { const r = await x.call('calcul', { i, n: 1 }); if (r.status === 200 && Number.isFinite(r.calcul_ms)) { ok++; ms.push(r.calcul_ms); } }
-    x.egal('Rejeux chronométrés dans l\'objet', 24, ok);
-    const lot = await x.call('calcul', { i: 0, n: 24 });
-    x.rep.calcul = { ...stats(ms), lot24: lot.calcul_ms };
-    x.egal('Les 24 rejeux d\'affilée dans une seule requête : statut', 200, lot.status);
-    x.vrai('… en moins de 30 s de calcul', lot.calcul_ms > 0 && lot.calcul_ms < 30000, lot.calcul_ms);
+  { id: 'calcul', nom: 'Temps passé dans l\'objet (horloge, pas le CPU natif)', async run(x) {
+    const ms = [], horl = []; let ok = 0, fiable = false;
+    for (let i = 0; i < 24; i += 2) { const r = await x.call('calcul', { i, n: 1 }); if (r.status === 200 && Number.isFinite(r.rejeu_ms)) { ok++; ms.push(r.rejeu_ms); horl.push(r.horloge_ms); if (r.rejeu_ms > 0) fiable = true; } }
+    x.egal('Rejeux lancés dans l\'objet', 12, ok);
+    const p = await x.call('profil', { i: 0, n: 12, m: 20 });
+    x.egal('Profil d\'une conclusion d\'assaut (rejeu, lectures, transaction) : statut', 200, p.status);
+    x.rep.calcul = { fiable: fiable && p.rejeu_ms > 0, rejeu: stats(ms), horloge: stats(horl), lot12_ms: p.rejeu_ms, lecture_ms: p.lecture_ms, transaction_ms: p.transaction_ms, lignes: p.lignes, octets: p.octets };
+    if (!x.rep.calcul.fiable) return x.incertain('L\'horloge de l\'objet n\'a pas avancé pendant le calcul (0 ms partout) : mesure impossible depuis le code. Le temps CPU se lit dans les journaux Cloudflare, sur les exécutions de l\'objet Monde.');
+    x.info('Durées d\'horloge, lecture du KV retranchée : une borne haute du calcul, pas le CPU natif de Cloudflare');
   } },
   { id: 'migration', nom: 'Migration (simulation seulement)', async run(x) {
     const sim = await x.call('migration/simuler', {}), exe = await x.call('migration/executer', {});
@@ -311,6 +316,16 @@ export const SCENARIOS = [
     x.egal('Assauts conclus', n, bons.length);
     x.egal('Cibles avec une seule ligne, réserves exactes et verrou levé', n, e.filter((q, i) => f[i].status === 200 && q.livre && q.livre.length === 1 && q.res.gold === 4000 - f[i].loot.gold && q.verrou === null).length);
   } })),
+  { id: 'charge-repetee', nom: 'Charge répétée : trois fois 20 assauts simultanés', async run(x) {
+    x.rep.repetee = [];
+    for (let k = 0; k < 3; k++) {
+      const p = 'q' + k, n = 20; await x.call('peupler', { n: 2 * n, prefixe: x.pre(p) });
+      const o = await par(n, (i) => x.call('ouvrir', { id: x.id(p, i), cible: x.id(p, n + i), army: ARMY }));
+      const t1 = Date.now(), f = await par(n, (i) => (o[i].status === 200 ? x.call('conclure', { id: x.id(p, i), sid: o[i].sid, log: LOG }) : { status: 0, ms: 0 }));
+      x.rep.repetee.push(Date.now() - t1);
+      x.egal('Passage ' + (k + 1) + ' : assauts conclus', n, f.filter((q) => q.status === 200).length);
+    }
+  } },
   { id: 'integrite', nom: 'Intégrité économique globale', async run(x) {
     const g = await x.call('integrite', { prefixe: 'test-' + x.passage });
     x.rep.integrite = g;
@@ -336,8 +351,9 @@ export async function certifier(call, note = () => {}, opt = {}) {
       pre: (p) => passage + p, id: (p, i) => 'test-' + passage + p + '-' + i,
       egal(nom, attendu, obtenu) { const ok = JSON.stringify(attendu) === JSON.stringify(obtenu); res.controles.push({ ok, nom, attendu: court(attendu), obtenu: court(obtenu) }); note((ok ? '  ✓ ' : '  ✗ ') + nom + (ok ? '' : ' — attendu ' + court(attendu) + ', obtenu ' + court(obtenu))); },
       vrai(nom, cond, obtenu) { res.controles.push({ ok: !!cond, nom, attendu: 'condition vraie', obtenu: court(obtenu) }); note((cond ? '  ✓ ' : '  ✗ ') + nom + (cond ? '' : ' — obtenu ' + court(obtenu))); },
-      info(t) { res.infos.push(t); note('  · ' + t); } };
-    try { await sc.run(x); res.etat = res.controles.some((c) => !c.ok) ? 'échoué' : res.controles.length ? 'réussi' : 'non concluant'; }
+      info(t) { res.infos.push(t); note('  · ' + t); },
+      incertain(t) { res.incertain = true; res.infos.push(t); note('  ? ' + t); } };
+    try { await sc.run(x); res.etat = res.controles.some((c) => !c.ok) ? 'échoué' : res.incertain || !res.controles.length ? 'non concluant' : 'réussi'; }
     catch (err) { // l'exception d'un scénario n'arrête pas les autres ; ses contrôles restants sont « bloqués »
       res.etat = 'échoué'; res.exception = (err instanceof Reponse ? 'réponse inattendue du Worker — ' : 'exception — ') + String(err && err.message) + (err && err.stack && !(err instanceof Reponse) ? ' @ ' + String(err.stack).split('\n').slice(1, 3).join(' | ').trim() : '');
       res.bloque = true; note('  ✗ ' + res.exception);
@@ -368,9 +384,18 @@ export function texte(rep) { // rapport à copier : aucun secret, aucune donnée
   if (rep.marqueur) L.push('Marqueur de persistance : ' + rep.marqueur.jeton + ', posé le ' + new Date(rep.marqueur.pose_le).toISOString() + ' par la version ' + rep.marqueur.version_de_pose + ' ; version actuelle ' + rep.marqueur.version_actuelle + ' ; redéployé depuis : ' + (rep.marqueur.redeploye ? 'oui' : 'non') + ' ; même stockage : ' + (rep.marqueur.meme_stockage ? 'oui' : 'non'));
   else if (rep.stockage) L.push('Marqueur de persistance : aucun');
   if (rep.rejeu) L.push('Rejeu seul, temps de réponse en ms : médiane ' + rep.rejeu.mediane + ', p95 ' + rep.rejeu.p95 + ', p99 ' + rep.rejeu.p99 + ', max ' + rep.rejeu.max + ' (' + rep.rejeu.n + ' requêtes)');
-  if (rep.calcul) L.push('Calcul d\'un rejeu, mesuré dans l\'objet, en ms : médiane ' + rep.calcul.mediane + ', p95 ' + rep.calcul.p95 + ', max ' + rep.calcul.max + ' ; 24 rejeux dans une seule requête : ' + rep.calcul.lot24 + ' ms');
+  if (rep.calcul) {
+    const c = rep.calcul;
+    L.push('Temps, par origine :');
+    L.push('  · CPU du Worker frontal : non mesurable depuis le code ; journaux Cloudflare, exécutions « stateless »');
+    L.push('  · CPU du Durable Object : non mesurable depuis le code ; journaux Cloudflare, exécutions de l\'objet Monde (celles qui portent le message {"roe":"conclure"})');
+    L.push(c.fiable ? '  · Rejeu dans l\'objet, durée d\'horloge en ms : médiane ' + c.rejeu.mediane + ', p95 ' + c.rejeu.p95 + ', max ' + c.rejeu.max + ' ; 12 rejeux d\'affilée : ' + c.lot12_ms + ' ; coût d\'un top d\'horloge : ' + c.horloge.mediane : '  · Rejeu dans l\'objet : NON CONCLUANT, l\'horloge de l\'objet n\'avance pas pendant le calcul');
+    if (c.fiable) L.push('  · Stockage d\'une conclusion, en ms : lectures des deux royaumes ' + (c.lecture_ms || 0).toFixed(2) + ', transaction complète ' + (c.transaction_ms || 0).toFixed(2));
+    if (c.lignes) L.push('  · Taille du stockage : ' + Math.round((c.octets || 0) / 1024) + ' Ko ; lignes : ' + c.lignes.officiel + ' royaumes officiels, ' + c.lignes.eco + ' économiques, ' + c.lignes.session + ' sessions, ' + c.lignes.livre + ' de butin, ' + c.lignes.eco_lot + ' lots');
+  }
   if (rep.integrite) L.push('Intégrité : ' + rep.integrite.royaumes + ' royaumes audités, ' + rep.integrite.nb_ecarts + ' écart(s), butin débité ' + rep.integrite.butin.pris + ' = crédité ' + rep.integrite.butin.credite);
-  if (rep.conclusion) L.push('Conclusion d\'assaut sous charge, temps de réponse en ms : médiane ' + rep.conclusion.mediane + ', p95 ' + rep.conclusion.p95 + ', p99 ' + rep.conclusion.p99 + ', max ' + rep.conclusion.max + ' (' + rep.conclusion.n + ' requêtes)');
+  if (rep.conclusion) L.push('Temps de réponse HTTP d\'une conclusion sous charge (attente dans la file de l\'objet comprise), en ms : médiane ' + rep.conclusion.mediane + ', p95 ' + rep.conclusion.p95 + ', p99 ' + rep.conclusion.p99 + ', max ' + rep.conclusion.max + ' (' + rep.conclusion.n + ' requêtes)');
+  if (rep.repetee) L.push('  20 simultanés, trois passages comparables, conclusion en ms : ' + rep.repetee.join(', '));
   for (const c of rep.charge) L.push('  ' + c.n + ' simultané(s) : ' + c.reussis + '/' + c.n + ' réussis · ouverture ' + c.ouverture_ms + ' ms · conclusion ' + c.conclusion_ms + ' ms au total · par requête médiane ' + c.mediane + ', p95 ' + c.p95 + ', max ' + c.max);
   if (rep.migration) L.push('Migration simulée : ' + rep.migration.fiches + ' fiche(s) dans le KV, ' + rep.migration.valides + ' valide(s), ' + rep.migration.rejets + ' rejetée(s) ; aucune écriture');
   if (rep.a_relancer.length) L.push('À relancer : ' + rep.a_relancer.join(', '));

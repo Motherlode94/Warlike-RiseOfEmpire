@@ -14,7 +14,7 @@ pre{white-space:pre-wrap;word-break:break-word;background:#16221f;border:1px sol
 <label for="tok">Jeton de diagnostic</label>
 <input id="tok" type="password" autocomplete="off" spellcheck="false">
 <div><button id="run">Lancer la certification</button><button id="again" class="g" disabled>Relancer les échecs</button><button id="copy" class="g" disabled>Copier le rapport</button></div>
-<div><button id="ping" class="g">État du stockage</button><button id="mark" class="g">Poser un marqueur</button><button id="check" class="g">Vérifier le marqueur</button><button id="probe" class="g" data-paliers="50,150,300,500">Sonder la limite de calcul</button><button id="wipe" class="g">Vider les royaumes d'essai</button></div>
+<div><button id="ping" class="g">État du stockage</button><button id="mark" class="g">Poser un marqueur</button><button id="check" class="g">Vérifier le marqueur</button><button id="probe" class="g" data-paliers="5,10,20">Mesure de calcul prudente</button><button id="wipe" class="g">Vider les royaumes d'essai</button></div>
 <p style="margin-top:12px">La certification ne supprime rien : chaque passage crée ses propres royaumes d'essai. La purge ne se fait que par le bouton, après confirmation, et ne touche ni au marqueur ni au repère d'identité du stockage.</p>
 <pre id="out" aria-live="polite">En attente.</pre>
 <script type="module">
@@ -44,11 +44,11 @@ $('ping').onclick = async () => { const r = await call('ping', {}); out.textCont
 $('mark').onclick = async () => { const r = await call('marque/poser', {}); out.textContent = r.status === 200 ? 'Marqueur posé : ' + r.marqueur.jeton + '\nle ' + date(r.marqueur.pose_le) + ', par la version ' + r.marqueur.version + '\n\nRedéployez maintenant le Worker, puis cliquez « Vérifier le marqueur ».' : 'Refus ' + r.status + ' : ' + (r.error || ''); };
 $('check').onclick = async () => { const r = await call('marque/lire', {}); out.textContent = r.status !== 200 ? 'Refus ' + r.status + ' : ' + (r.error || '') : !r.marqueur ? 'Aucun marqueur dans ce stockage (suivi depuis le ' + date(r.stockage_ne_le) + ').' : 'Marqueur ' + r.marqueur.jeton + '\nposé le ' + date(r.marqueur.pose_le) + ' par la version ' + r.marqueur.version + '\nVersion actuelle : ' + r.version + '\nMême stockage : ' + (r.meme_stockage ? 'oui' : 'NON') + '\n\n' + (r.redeploye && r.meme_stockage ? 'PERSISTANCE CONFIRMÉE : le marqueur a survécu à un redéploiement.' : r.redeploye ? 'ANOMALIE : le marqueur vient d\'un autre stockage.' : 'Pas de redéploiement depuis la pose : preuve non concluante.'); };
 $('probe').onclick = async () => { // charge croissante dans une seule requête, jusqu'au premier refus : c'est là qu'est la limite réelle
-  busy(true); out.textContent = 'Sonde de la limite de calcul du Durable Object. Chaque palier rejoue n assauts de référence dans une seule requête.\nSi un palier échoue, l\'objet redémarre : son stockage n\'est pas touché.\n\n';
+  busy(true); out.textContent = 'Mesure prudente : 5, 10 puis 20 assauts de référence rejoués dans une seule requête. Ces charges restent sous ce qui a déjà passé ; aucun dépassement n\'est recherché.\n\n';
   for (const n of $('probe').dataset.paliers.split(',').map(Number)) {
     const r = await call('calcul', { i: 0, n });
-    out.textContent += r.status === 200 ? n + ' rejeux : ' + r.calcul_ms + ' ms de calcul dans l\'objet, ' + Math.round(r.ms) + ' ms de réponse\n' : n + ' rejeux : ÉCHEC, statut ' + r.status + ' ' + (r.error || '') + ' après ' + Math.round(r.ms) + ' ms\n';
-    if (r.status !== 200) { out.textContent += '\nLimite atteinte entre le palier précédent et celui-ci.'; break; }
+    out.textContent += r.status === 200 ? n + ' rejeux : ' + (r.horloge_fiable && r.calcul_ms > 0 ? r.calcul_ms + ' ms d\'horloge dans l\'objet' : 'horloge de l\'objet figée, durée non mesurable') + ', ' + Math.round(r.ms) + ' ms de réponse\n' : n + ' rejeux : ÉCHEC, statut ' + r.status + ' ' + (r.error || '') + ' après ' + Math.round(r.ms) + ' ms\n';
+    if (r.status !== 200) { out.textContent += '\nArrêt à ce palier.'; break; }
   }
   const p = await call('ping', {}); out.textContent += '\nAprès la sonde : ' + (p.status === 200 ? 'objet joignable, ' + p.royaumes + ' royaumes d\'essai toujours là.' : 'objet injoignable, statut ' + p.status);
   report = out.textContent; $('copy').disabled = false; busy(false); $('again').disabled = !failed.length;
