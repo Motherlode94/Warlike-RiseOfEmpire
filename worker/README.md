@@ -124,3 +124,41 @@ Le code ne peut pas lire le CPU natif. Sur Cloudflare l'horloge d'un Worker est 
 
 Mesures locales du 24 décembre 2026, charge identique (carte fixe pour les royaumes d'essai) : rejeu médian 26 ms ; lectures 0,05 ms ; transaction complète d'une conclusion 0,15 ms ; 50 assauts simultanés 1,1 s ; 20 simultanés, trois passages : 453, 454, 444 ms. Le rejeu représente plus de 98 % du temps, le stockage moins de 1 %.
 
+
+## Certification expérimentale ROE.04 : close le 24 décembre 2026
+
+Résultats relevés sur Cloudflare (offre gratuite), par le propriétaire du compte :
+
+| Mesure | Résultat |
+| --- | --- |
+| Contrôles | 152 réussis sur 152 |
+| Scénarios | 19 réussis sur 19 |
+| Royaumes d'essai audités | 371, aucun écart économique |
+| Butin | 431 568 débités, 431 568 crédités |
+| 50 assauts simultanés | 2 650 ms |
+| Processeur natif de l'objet `Monde`, 16 conclusions | 43 à 63 ms, aucun dépassement |
+| Durée totale des mêmes conclusions | 60 à 833 ms |
+| Persistance après redéploiement | confirmée par le marqueur |
+
+Ces mesures portent sur des royaumes d'essai. Aucune donnée de production n'a été migrée.
+
+## Routes des joueurs testeurs (ROE.05-INT, version 0.10.0 expérimentale)
+
+Le jeu, ouvert avec `?connecte`, parle au Worker par `/jeu/*`. Ces routes ne demandent jamais le jeton de diagnostic.
+
+| Route | Rôle |
+| --- | --- |
+| `POST /jeu/inscrire` | crée un royaume d'essai contre le code de testeur ; renvoie un identifiant et un jeton personnel |
+| `POST /jeu/etat` | état officiel du royaume |
+| `POST /jeu/commandes` | lot de commandes, avec version `v` et identifiant de lot |
+| `POST /jeu/marchand`, `carte`, `livre`, `cibles`, `ouvrir`, `conclure`, `abandonner` | mêmes règles que les opérations de diagnostic, limitées au royaume du jeton |
+
+- **Code de testeur** : secret Cloudflare `CODE_TESTEUR` (12 caractères au moins). Sans lui, l'inscription répond 503. Il se pose dans Cloudflare, jamais dans le dépôt : `npx wrangler secret put CODE_TESTEUR`, ou tableau de bord, Worker, Paramètres, Variables et secrets.
+- **Jeton personnel** : créé à l'inscription, seule son empreinte SHA-256 est gardée. Le royaume visé est toujours celui du jeton, quel que soit le corps de la requête.
+- **Origines admises** : le site Pages du jeu et un poste de développement local.
+- L'horloge de diagnostic (`now`) et les pannes simulées sont ignorées sur ces routes.
+- 200 joueurs testeurs au plus. Ce sont des royaumes d'essai (`test-j-…`), séparés des royaumes en ligne de la version publique.
+- **Récolte** : le serveur ne crédite que ce que les villageois et les chariots officiels ont pu rapporter depuis la dernière déclaration (150 s de réserve au plus).
+- **Recensement** : le jeu déclare ses effectifs ; le serveur ne peut que les réduire, jamais les augmenter.
+
+Les comptes WarLike Server remplaceront le code de testeur avant toute ouverture ; ce travail demande le dépôt de WarLike Server et n'est pas commencé.

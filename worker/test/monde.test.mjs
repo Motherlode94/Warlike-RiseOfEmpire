@@ -4,13 +4,16 @@
 import { spawn } from 'node:child_process';
 import { certifier, texte } from '../src/certif.js';
 
+const CODE = 'code-testeur-local-' + Math.random().toString(36).slice(2, 10);
 const PORT = 8799, TOKEN = 'jeton-local-' + Math.random().toString(36).slice(2).padEnd(24, 'x'); // jeton jetable, jamais écrit sur disque
-const dev = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--var', 'DIAG_TOKEN:' + TOKEN, '--log-level', 'error'], { detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CI: '1' } });
+const dev = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--var', 'DIAG_TOKEN:' + TOKEN, '--var', 'CODE_TESTEUR:' + CODE, '--log-level', 'error'], { detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CI: '1' } });
 let logs = ''; dev.stdout.on('data', (d) => { logs += d; }); dev.stderr.on('data', (d) => { logs += d; });
 const base = 'http://127.0.0.1:' + PORT;
 const call = async (op, body, tok) => {
   const t0 = performance.now();
-  const r = await fetch(base + '/diag/' + op, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + (tok === undefined ? TOKEN : tok) }, body: JSON.stringify(body || {}) });
+  const jeu = op[0] === '/', h = { 'content-type': 'application/json' }; // « /jeu/… » : route de joueur, sans le jeton de diagnostic sauf demande expresse (« @diag »)
+  if (!jeu) h.authorization = 'Bearer ' + (tok === undefined ? TOKEN : tok); else if (tok !== undefined) h.authorization = 'Bearer ' + (tok === '@diag' ? TOKEN : tok);
+  const r = await fetch(base + (jeu ? op : '/diag/' + op), { method: 'POST', headers: h, body: JSON.stringify(body || {}) });
   return { status: r.status, ms: performance.now() - t0, ...(await r.json().catch(() => ({}))) };
 };
 try { await fetch(base + '/'); console.error('le port ' + PORT + ' répond déjà : un Worker local d\'un passage précédent tourne encore, arrêtez-le'); process.kill(-dev.pid, 'SIGTERM'); process.exit(1); } catch (e) { /* port libre : attendu */ }
@@ -28,6 +31,12 @@ async function main() {
   // marqueur de persistance : posé puis relu. En local il n'y a pas de redéploiement : la preuve attendue est « non concluante ».
   const pose = await call('marque/poser', {}), lu = await call('marque/lire', {});
   exige(pose.marqueur && lu.marqueur.jeton === pose.marqueur.jeton && lu.meme_stockage === true && lu.redeploye === false, 'marqueur de persistance incohérent : ' + JSON.stringify(lu));
+  // partage entre origines : seul le site du jeu (et un poste local) peut appeler les routes des joueurs
+  const pre = async (origine) => (await fetch(base + '/jeu/etat', { method: 'OPTIONS', headers: { origin: origine, 'access-control-request-method': 'POST' } })).headers.get('access-control-allow-origin');
+  exige((await pre('https://warlike-riseofempire.pages.dev')) === 'https://warlike-riseofempire.pages.dev' && (await pre('http://localhost:8765')) === 'http://localhost:8765' && (await pre('https://exemple-malveillant.dev')) === null && (await pre('https://warlike-riseofempire.pages.dev.evil.com')) === null, 'règles de partage entre origines incorrectes');
+  // inscription par code de testeur : le bon code ouvre, les autres non, et le code n'est jamais renvoyé
+  const ok = await fetch(base + '/jeu/inscrire', { method: 'POST', body: JSON.stringify({ code: CODE, nom: 'Par code' }) }), okj = await ok.json();
+  exige(ok.status === 200 && /^test-j-/.test(okj.id) && !JSON.stringify(okj).includes(CODE) && (await fetch(base + '/jeu/inscrire', { method: 'POST', body: JSON.stringify({ code: CODE + 'x', nom: 'Par code' }) })).status === 401, 'inscription par code de testeur incorrecte');
   const avant = await call('ping', {});
   const rep = await certifier(call, () => {});
   console.log(texte(rep));

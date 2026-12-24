@@ -46,6 +46,7 @@ export class Monde extends DurableObject {
       CREATE INDEX IF NOT EXISTS eco_royaume ON eco (royaume, n);
       CREATE TABLE IF NOT EXISTS joueur (id TEXT PRIMARY KEY, nom TEXT NOT NULL, jeton_sha TEXT NOT NULL, fiche TEXT NOT NULL, empreinte TEXT NOT NULL, origine TEXT NOT NULL, migre_le INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS eco_lot (royaume TEXT NOT NULL, lot TEXT NOT NULL, version INTEGER NOT NULL, quand INTEGER NOT NULL, reponse TEXT NOT NULL, PRIMARY KEY (royaume, lot));
+      CREATE TABLE IF NOT EXISTS joueur_test (id TEXT PRIMARY KEY, nom TEXT NOT NULL, jeton_sha TEXT NOT NULL, cree INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS meta (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS livre (sid TEXT PRIMARY KEY, cible TEXT NOT NULL, attaquant TEXT NOT NULL, etoiles INTEGER NOT NULL, butin TEXT NOT NULL, quand INTEGER NOT NULL);`);
   }
@@ -75,11 +76,15 @@ export class Monde extends DurableObject {
   // b.now : horloge d'essai, acceptée parce que toutes ces routes sont derrière le jeton de diagnostic
   async fetch(req) {
     let b; try { b = await req.json(); } catch (e) { return out({ error: 'requête illisible' }, 400); }
-    const op = new URL(req.url).pathname.replace(/^\/diag\//, ''), now = Number.isFinite(b.now) ? b.now : Date.now();
+    if (!b || typeof b !== 'object' || Array.isArray(b)) return out({ error: 'requête illisible' }, 400);
+    const chemin = new URL(req.url).pathname;
+    if (chemin.startsWith('/jeu/')) return this.jeu(chemin.slice(5), b, req);
+    const op = chemin.replace(/^\/diag\//, ''), now = Number.isFinite(b.now) ? b.now : Date.now();
+    if (op === 'jeu/inscrire-essai') return this.inscrire(b, now); // diagnostic : crée un joueur de test sans passer par le code de testeur
     if (op === 'ping') { const n = this.naissance(); return out({ ok: true, phase: 'experimental', objet: this.ctx.id.toString(), nom_objet: 'monde-essai', stockage_ne_le: n.ne_le, germe: n.germe, version: this.version(), lots: this.one('SELECT COUNT(*) n FROM eco_lot').n, royaumes: this.one('SELECT COUNT(*) n FROM royaume').n, officiels: this.one('SELECT COUNT(*) n FROM officiel').n, eco: this.one('SELECT COUNT(*) n FROM eco').n, sessions: this.one('SELECT COUNT(*) n FROM session').n, livre: this.one('SELECT COUNT(*) n FROM livre').n }); }
     if (op === 'vider') { // purge des royaumes d'essai, sur demande explicite ; la table meta (naissance, marqueur) n'est jamais effacée
       if (b.confirmer !== true) return out({ error: 'purge non confirmée' }, 400);
-      this.sql.exec('DELETE FROM livre; DELETE FROM session; DELETE FROM royaume; DELETE FROM officiel; DELETE FROM eco; DELETE FROM eco_lot;'); return out({ ok: true });
+      this.sql.exec('DELETE FROM livre; DELETE FROM session; DELETE FROM royaume; DELETE FROM officiel; DELETE FROM eco; DELETE FROM eco_lot; DELETE FROM joueur_test;'); return out({ ok: true });
     }
     if (op === 'marque/poser') { // marqueur de persistance : un jeton unique, daté, avec la version du Worker qui l'a posé
       const m = { jeton: crypto.randomUUID(), pose_le: Date.now(), version: this.version(), germe: this.naissance().germe };
@@ -209,6 +214,45 @@ export class Monde extends DurableObject {
     s.v++;
     this.sql.exec('UPDATE officiel SET etat = ?, version = ?, maj = ? WHERE id = ?', JSON.stringify(s), s.v, now, id);
     for (const e of effets) this.ecrire(id, now, s.v, appareil, e, s);
+  }
+
+  // ---- routes des joueurs de test. Aucune ne passe par le jeton de diagnostic : chaque joueur a son propre jeton, dont
+  // seule l'empreinte est gardée. Un joueur n'agit que sur son royaume : l'identifiant vient du jeton, jamais de la requête.
+  // L'horloge d'essai et la panne simulée, réservées au diagnostic, sont retirées de la requête.
+  async sha(t) { return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))).map((x) => x.toString(16).padStart(2, '0')).join(''); }
+  async inscrire(b, now) { // appelé seulement après contrôle du code de testeur (ou par le diagnostic)
+    const nom = String(b.nom || '').replace(/[\u0000-\u001f<>&"'`\\]/g, '').trim().slice(0, 20);
+    if (nom.length < 3) return out({ error: 'nom trop court (3 caractères au moins)' }, 400);
+    if (this.one('SELECT COUNT(*) n FROM joueur_test').n >= 200) return out({ error: 'nombre maximal de joueurs de test atteint' }, 429);
+    const R = await getEngine(), id = 'test-j-' + crypto.randomUUID().replace(/-/g, '').slice(0, 10), jeton = crypto.randomUUID() + crypto.randomUUID(), empreinte = await this.sha(jeton);
+    const st = royaumeNeuf(R, now); st.nom = nom;
+    this.tx(() => {
+      this.sql.exec('INSERT INTO joueur_test (id, nom, jeton_sha, cree) VALUES (?, ?, ?, ?)', id, nom, empreinte, now);
+      this.sql.exec('INSERT INTO officiel (id, etat, version, maj) VALUES (?, ?, 1, ?)', id, JSON.stringify(st), now);
+      this.ecrire(id, now, 1, 'serveur', { op: 'creation', delta: { ...st.res } }, st);
+      this.statut(id);
+    });
+    return out({ id, jeton, nom, etat: st });
+  }
+  async jeu(op, b, req) {
+    const now = Date.now(); delete b.now; delete b.panne;
+    if (op === 'inscrire') return req.headers.get('x-roe-code-valide') === '1' ? this.inscrire(b, now) : out({ error: 'accès refusé' }, 401);
+    const auth = req.headers.get('authorization') || '', m = /^Bearer (test-j-[a-f0-9]{10})\.([a-f0-9-]{72})$/.exec(auth);
+    if (!m) return out({ error: 'accès refusé' }, 401);
+    const j = this.one('SELECT jeton_sha, nom FROM joueur_test WHERE id = ?', m[1]);
+    if (!j || j.jeton_sha !== await this.sha(m[2])) return out({ error: 'accès refusé' }, 401);
+    b.id = m[1]; // le royaume est celui du jeton, quoi que dise la requête
+    if (op === 'etat') { const R = await getEngine(), st = this.statut(b.id); const r = await this.economie('etat', b, now); const d = await r.json(); return out({ ...d, nom: j.nom, bouclier: st.bouclier, trophees: st.trophees, serveur: now }, r.status); }
+    if (['commandes', 'marchand', 'carte', 'livre'].includes(op)) { try { return await this.economie(op, b, now); } catch (e) { if (e instanceof Refus) return out({ error: 'commande ' + (e.i + 1) + ' refusée : ' + e.refus, commande: e.i, refus: e.refus }, 400); throw e; } }
+    if (op === 'cibles') { // autres royaumes de joueurs, sans bouclier ; rien de privé
+      const liste = [];
+      for (const r of this.sql.exec('SELECT o.id, o.etat, j.nom, r.bouclier, r.trophees FROM officiel o JOIN joueur_test j ON j.id = o.id LEFT JOIN royaume r ON r.id = o.id WHERE o.id != ? LIMIT 60', b.id)) { if ((r.bouclier || 0) > now) continue; const e = JSON.parse(r.etat); liste.push({ id: r.id, nom: r.nom, age: e.age, trophees: r.trophees || 0, batiments: e.b.length }); }
+      return out({ cibles: liste.slice(0, 12) });
+    }
+    if (op === 'ouvrir') { if (typeof b.cible !== 'string' || !/^test-j-[a-f0-9]{10}$/.test(b.cible)) return out({ error: 'cible invalide' }, 400); return this.ouvrir(b, now); }
+    if (op === 'conclure') return this.conclure(b, now);
+    if (op === 'abandonner') return this.abandonner(b, now);
+    return out({ error: 'route inconnue' }, 404);
   }
 
   // ---- mesures de temps. Sur Cloudflare, l'horloge d'un Worker est figée pendant un calcul et ne se remet à l'heure qu'après

@@ -216,6 +216,26 @@ export const SCENARIOS = [
     for (const l of lv) for (const k in l.delta) tot[k] += l.delta[k];
     x.egal('Grand livre : sa somme redonne les stocks officiels après tous ces conflits', z.res, tot);
   } },
+  { id: 'joueurs', nom: 'Routes des joueurs de test', async run(x) {
+    const A = await x.call('jeu/inscrire-essai', { nom: 'Testeur <b>A</b>' }), B = await x.call('jeu/inscrire-essai', { nom: 'Testeur B' });
+    x.vrai('Deux joueurs de test créés, chacun avec son jeton', A.status === 200 && B.status === 200 && A.id !== B.id && /^test-j-[a-f0-9]{10}$/.test(A.id) && A.jeton.length === 72, [A.status, B.status]);
+    x.egal('Nom nettoyé de ses balises', 'Testeur bA/b', A.nom);
+    const ja = A.id + '.' + A.jeton, jb = B.id + '.' + B.jeton, jeu = (op, b, tok) => x.call('/jeu/' + op, b, tok);
+    let r = await jeu('etat', {}, ja); const ea = etatDe(r, 'état du joueur A');
+    x.egal('Le joueur lit son royaume avec son jeton', [200, 1, 'Testeur bA/b'], [r.status, ea.v, r.nom]);
+    x.egal('Refus : sans jeton, jeton d\'un autre sur son identifiant, jeton de diagnostic', [401, 401, 401], [(await jeu('etat', {})).status, (await jeu('etat', {}, A.id + '.' + B.jeton)).status, (await jeu('etat', {}, '@diag')).status]);
+    const ins = (await jeu('inscrire', { nom: 'Intrus' })).status, ins2 = (await jeu('inscrire', { nom: 'Intrus', code: 'mauvais-code-000' })).status;
+    x.vrai('Inscription sans code de testeur, ou avec un mauvais code : refusée', [401, 503].includes(ins) && [401, 503].includes(ins2), [ins, ins2]);
+    r = await jeu('commandes', { id: B.id, v: 1, lot: lotId(), cmds: [{ k: 'construire', type: 'maison', x: 14, y: 10 }] }, ja);
+    const eb = etatDe(await jeu('etat', {}, jb), 'état du joueur B'), ea2 = etatDe(await jeu('etat', {}, ja), 'état du joueur A');
+    x.egal('Un joueur qui vise le royaume d\'un autre n\'agit que sur le sien', [200, 1, 1, 2, 2], [r.status, eb.v, eb.b.length, ea2.v, ea2.b.length]);
+    r = await jeu('commandes', { v: ea2.v, lot: lotId(), now: Date.now() + 86400e3, cmds: [{ k: 'recolte', res: { food: 1e6, wood: 1e6, stone: 1e6, gold: 1e6 } }] }, ja);
+    x.vrai('L\'horloge d\'essai est ignorée sur ces routes : un saut d\'un jour ne crédite presque rien', r.status === 200 && som(etatDe(r, 'récolte').res) - som(ea2.res) < 60, r.status === 200 ? som(r.etat.res) - som(ea2.res) : r.status);
+    const c = await jeu('cibles', {}, ja);
+    x.vrai('Cibles : l\'autre joueur y figure, pas soi-même, sans jeton ni stocks', Array.isArray(c.cibles) && c.cibles.some((q) => q.id === B.id) && !c.cibles.some((q) => q.id === A.id) && c.cibles.every((q) => !('jeton' in q) && !('res' in q) && !('etat' in q)), c.cibles);
+    x.egal('Assaut : cible hors des joueurs de test refusée, armée absente refusée', [400, 400], [(await jeu('ouvrir', { cible: x.id('v', 0), army: ARMY }, ja)).status, (await jeu('ouvrir', { cible: B.id, army: ARMY }, ja)).status]);
+    x.egal('Route inconnue, puis opération de diagnostic demandée par un joueur', [404, 404], [(await jeu('nimporte', {}, ja)).status, (await jeu('vider', { confirmer: true }, ja)).status]);
+  } },
   { id: 'commerce', nom: 'Échanges commerciaux', async run(x) {
     const E = x.id('m', 1), t = x.t0; etatDe(await x.call('eco/creer', { id: E, now: t }), 'création');
     const pc = client(x.call, E, 'pc'), tel = client(x.call, E, 'android'); const e0 = await pc.lire(t); await tel.lire(t);

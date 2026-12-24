@@ -22,7 +22,9 @@ const $ = (i) => document.getElementById(i), out = $('out'); let report = '';
 const call = async (op, body, tok) => {
   const t0 = performance.now();
   try {
-    const r = await fetch('/diag/' + op, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + (tok === undefined ? $('tok').value : tok) }, body: JSON.stringify(body || {}) });
+    const jeu = op[0] === '/', h = { 'content-type': 'application/json' };
+    if (!jeu) h.authorization = 'Bearer ' + (tok === undefined ? $('tok').value : tok); else if (tok !== undefined) h.authorization = 'Bearer ' + (tok === '@diag' ? $('tok').value : tok);
+    const r = await fetch(jeu ? op : '/diag/' + op, { method: 'POST', headers: h, body: JSON.stringify(body || {}) });
     const d = await r.json().catch(() => ({})); return { status: r.status, ms: performance.now() - t0, ...d };
   } catch (e) { return { status: 0, ms: performance.now() - t0, error: String(e.message) }; }
 };

@@ -117,6 +117,22 @@ La partie est rangée dans le stockage du navigateur. Toute sauvegarde lue est r
 | Moteur serveur à jour | `node tools/build_engine.mjs --check` |
 | Jeu complet en local, service compris | `node tools/serve.mjs` puis http://localhost:8765 |
 
+## Mode connecté expérimental (0.10.0)
+
+La version publique reste la 0.9.1. Le mode connecté ne se charge qu'avec `index.html?connecte` et il est réservé aux testeurs qui ont reçu un code.
+
+- Le serveur (`worker/`) valide chaque action et garde le royaume officiel. Le jeu continue d'animer le royaume à l'écran.
+- Trois royaumes séparés dans le navigateur : hors ligne, en ligne (0.9.1), connecté (0.10.0). Le mode local reste entièrement autonome.
+- La pastille en haut de l'écran indique : mode local ou connecté, synchronisation en cours, hors ligne, erreur, nombre de commandes en attente. Un appui ouvre le détail (dernière synchronisation, version officielle, conflits, refus).
+- Sans réseau, les commandes attendent dans le navigateur, y compris après fermeture, puis partent une seule fois chacune.
+- Si un autre appareil a joué, le royaume affiché est rebâti depuis l'état officiel.
+
+Branché : construction, démolition, recrutement, recherches, passage d'âge, récolte, effectifs. Pas encore branché : marchand, expéditions, chevalier, assauts, trophées et boucliers (le serveur les gère déjà, l'écran du jeu ne les utilise pas encore en mode connecté). Limites connues : l'or des quêtes, des ennemis tués et des raids n'existe que sur l'écran et revient aux stocks officiels à la synchronisation suivante ; après une reconstruction depuis l'état officiel, les unités repartent du donjon et la progression des chantiers est approchée.
+
+Essai de bout en bout : `python3 tests/connecte_e2e.py` (25 contrôles, navigateur réel, profils PC, téléphone Android et tablette émulés).
+
+Feuille de route : [ROADMAP.md](ROADMAP.md).
+
 ## Worker expérimental
 
 `worker/` contient `warlike-riseofempire-runtime`, un service d'assauts à part du site, en phase d'essai : verrou atomique des royaumes et transactions dans un Durable Object à stockage SQLite, avec le même moteur que le jeu. Le site ne l'appelle pas encore. Voir `worker/README.md`.

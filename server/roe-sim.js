@@ -153,7 +153,8 @@ function snapshot() { // fige les unités et la carte explorée dans l'état sau
 // Deux royaumes distincts dans ce navigateur : « local » se joue hors ligne et n'est jamais publié ; « online » est le royaume
 // compétitif, né au moment de rejoindre le jeu en ligne. Rien ne passe de l'un à l'autre.
 let slot = 'local';
-const slotKey = (k) => k + (slot === 'online' ? '-online' : '');
+const slotKey = (k) => k + (slot === 'online' ? '-online' : slot === 'serveur' ? '-serveur' : '');
+let lien = null; // mode connecté expérimental (js/connecte.js) : reçoit les commandes du joueur pour les soumettre au serveur autoritaire
 const BAK_KEY = SAVE_KEY + '-bak', BROKEN_KEY = SAVE_KEY + '-abimee', SLOT_KEY = 'warlike-roe-slot';
 let store = null, bakT = 0, saveWarned = false, bootNote = '';
 try { if (!TEST) { localStorage.getItem(SAVE_KEY); store = { get: (k) => localStorage.getItem(k), set: (k, v) => localStorage.setItem(k, v) }; } } catch (e) { store = null; }
@@ -205,7 +206,7 @@ function save() {
   }
 }
 function boot() { // installe la sauvegarde du royaume courant, sinon sa copie de secours, sinon une partie neuve
-  try { if (store) slot = store.get(SLOT_KEY) === 'online' ? 'online' : 'local'; } catch (e) { slot = 'local'; }
+  try { if (store) { const v = store.get(SLOT_KEY); slot = v === 'online' || v === 'serveur' ? v : 'local'; } } catch (e) { slot = 'local'; }
   const raws = [];
   if (store) for (const k of [SAVE_KEY, BAK_KEY]) { try { raws.push(store.get(slotKey(k))); } catch (e) { raws.push(null); } }
   bootNote = '';
@@ -221,7 +222,7 @@ function boot() { // installe la sauvegarde du royaume courant, sinon sa copie d
   return 'new';
 }
 function switchSlot(to) { // passe du royaume hors ligne au royaume en ligne, ou l'inverse
-  if (siege || to === slot || (to !== 'local' && to !== 'online')) return false;
+  if (siege || to === slot || !['local', 'online', 'serveur'].includes(to)) return false;
   save();
   try { if (store) store.set(SLOT_KEY, to); } catch (e) { /* ignore */ }
   slot = to; if (!store) { init(newState()); return true; }
@@ -229,7 +230,7 @@ function switchSlot(to) { // passe du royaume hors ligne au royaume en ligne, ou
   return true;
 }
 function importSave(text) { // remplace le royaume hors ligne par un fichier exporté ; l'actuel reste en copie de secours
-  if (siege || slot === 'online') return false; // le royaume en ligne ne s'importe pas
+  if (siege || slot !== 'local') return false; // seuls les royaumes hors ligne s'importent
   const st = parseSave(text), before = S ? JSON.stringify(snapshot()) : null;
   if (!st) return false;
   try { init(st); simulate(0); } catch (e) { if (before) init(JSON.parse(before)); return false; }
@@ -645,7 +646,7 @@ function afterBuild(u, b) { // une fois le chantier fini, le villageois enchaîn
 }
 function deposit(u, b) {
   const { res, n } = u.carry;
-  if (b.type === 'donjon') S.res[res] += n; else { if (!b.store) b.store = {}; b.store[res] = (b.store[res] || 0) + n; }
+  if (b.type === 'donjon') { S.res[res] += n; if (lien) lien.recolte(res, n); } else { if (!b.store) b.store = {}; b.store[res] = (b.store[res] || 0) + n; }
   S.stat[res] += n; u.carry = null;
 }
 function hit(a, t) { // a frappe t (unité ou bâtiment)
@@ -796,7 +797,7 @@ function actCart(c, dt) {
     for (const k in home.store) { c.cargo[k] = Math.floor(home.store[k]); home.store[k] -= c.cargo[k]; }
     c.leg = 1;
   } else {
-    if (c.cargo) for (const k in c.cargo) S.res[k] += c.cargo[k];
+    if (c.cargo) for (const k in c.cargo) { S.res[k] += c.cargo[k]; if (lien) lien.recolte(k, c.cargo[k]); }
     c.cargo = null; c.leg = 0;
   }
   aimCart(c);
@@ -1740,6 +1741,7 @@ $('#placeCancel').addEventListener('click', stopPlacing);
 function placeBuilding(type, x, y, nobody) { // crée le chantier et y envoie les villageois sélectionnés, sinon le plus proche disponible
   const d = B[type], b = { id: S.nid++, type, x, y, lvl: 1, hp: Math.round(d.hp * 0.25), left: d.time, total: d.time, q: [] };
   S.b.push(b); mark(b, b); repath();
+  if (lien) lien.cmd({ k: 'construire', type, x, y });
   let who = nobody ? [] : selU.filter((u) => u.type === 'villageois');
   if (!who.length && !nobody) { const v = units.filter((u) => u.type === 'villageois'), idle = v.filter((u) => u.ord.k === 'idle'), one = nearestOf(idle.length ? idle : v, b, 1e9); if (one) who = [one]; }
   orderBuild(who, b);
@@ -1904,12 +1906,14 @@ $('#panel').addEventListener('click', (e) => {
   if (act === 'age') {
     const c = AGE_COST[age()]; if (!afford(c)) return toast('Ressources insuffisantes');
     pay(c); b.up = true; b.left = b.total = AGE_TIME[age()];
+    if (lien) lien.cmd({ k: 'age' });
   } else if (act === 'tech') {
     const id = el.dataset.t, t = TECH[id];
     if (!t || T(id) || b.r) return;
     if (t.age > age()) return toast('Disponible à l\'' + AGES[t.age - 1]);
     if (!afford(t.cost)) return toast('Ressources insuffisantes');
     pay(t.cost); b.r = { id, left: t.time, total: t.time }; sfx('order');
+    if (lien) lien.cmd({ k: 'rechercher', id }, b);
   } else if (act === 'train') {
     const u = el.dataset.u;
     if (U[u].age > age()) return toast('Disponible à l\'' + AGES[U[u].age - 1]);
@@ -1917,11 +1921,13 @@ $('#panel').addEventListener('click', (e) => {
     if (popUsed() + U[u].pop > popCap()) return toast('Population insuffisante : construisez une maison');
     if (b.q.length >= 5) return toast('File de formation pleine');
     pay(U[u].cost); b.q.push({ u, left: U[u].time });
+    if (lien) lien.cmd({ k: 'former', u }, b);
   } else if (act === 'demolish') {
     if (confirmDemolish !== b.id) { confirmDemolish = b.id; return refresh(); }
     const d = B[b.type];
     if (d.pop && done(b) && popUsed() > popCap() - d.pop) return toast('Ces logements sont occupés');
     for (const k in d.cost) S.res[k] += Math.floor(d.cost[k] * (done(b) ? 0.5 : 1));
+    if (lien) lien.cmd({ k: 'demolir' }, b);
     mark(b, null); S.b.splice(S.b.indexOf(b), 1); sel = null; syncCarts(); repath();
   }
   refresh(); save();
@@ -2068,6 +2074,24 @@ async function start() {
     B, U, N, PC, EC, NODE, TECH, T, hpOf, atkOf, bmax, sndCount, SND, lineTiles, startPlacing, setGhost, confirmPlacing, findPath, isMuted: () => muted, key, cam, toTile, toScreen, select, setScene, startRaid, spawnTrader, doTrade, sendMarch, draw, stored, tap, order, selectBox,
     spawn, spread, addFoe, placeBuilding, orderGather, orderFarm, orderMove, orderAttack, orderBuild, see, age, popUsed, popCap, armyCount, snapshot,
     issue, applyCmd, replaySiege, settle, judge, AGE_COST, AGE_TIME, BUILD_ORDER,
+    // mode connecté : branchement du lien, application des stocks officiels, recensement des troupes, passage au royaume « serveur »
+    lier(o) { lien = o; }, afterSwitch, toast,
+    depuisOfficiel(e, maintenant) { // rebâtit le royaume affiché à partir de l'état officiel : même carte, mêmes bâtiments, mêmes effectifs sur tous les appareils
+      const st = newState(); st.seed = e.graine; st.faction = S.faction; st.quest = S.quest; st.raid = S.raid; st.stat = S.stat;
+      for (const k of RES) st.res[k] = e.res[k];
+      for (const k of e.tech || []) if (TECH[k]) st.tech[k] = 1;
+      st.b = e.b.filter((b) => B[b.type]).map((b, i) => { const reste = Math.max(0, (b.fin - maintenant) / 1000), d = B[b.type]; return { id: i + 1, type: b.type, x: b.x, y: b.y, lvl: 1, hp: reste > 0 ? Math.round(d.hp * 0.25) : d.hp, left: reste > 0 ? Math.min(d.time, reste * 3) : 0, total: d.time || 0, q: [] }; });
+      st.b.sort((a, b) => (b.type === 'donjon') - (a.type === 'donjon')); st.b.forEach((b, i) => { b.id = i + 1; }); st.nid = st.b.length + 1; st.b[0].lvl = e.age;
+      st.hero.lvl = (e.heros && e.heros.niv) || 1; st.hero.xp = (e.heros && e.heros.xp) || 0;
+      const liste = []; for (const u of ['villageois', 'lancier', 'archer', 'catapulte']) for (let i = 0; i < (e.unites[u] || 0); i++) liste.push(u);
+      st.units = [];
+      const veille = lien; lien = null; // la reconstruction ne doit émettre aucune commande
+      init(st); spread(PC[0] + 1, PC[1] + 3, liste.length).forEach((c, i) => spawn(liste[i], c[0], c[1]));
+      lien = veille; syncCarts(); see(); afterSwitch(); save();
+    },
+    signature() { return S.b.map((b) => b.type + ':' + b.x + ':' + b.y).sort().join('|'); },
+    officiel(res) { for (const k of RES) if (Number.isFinite(res[k])) S.res[k] = res[k]; hudHtml = ''; hud(); },
+    compte() { const c = { villageois: 0, lancier: 0, archer: 0, catapulte: 0 }; for (const u of units) if (u.type in c) c[u.type]++; for (const m of S.w.marches) for (const k in m.units) if (k in c) c[k] += m.units[k]; return c; },
     // Règles rejouées par le serveur pour le royaume officiel. Chaque appel pose son propre état et son propre tirage, puis les retire.
     offresMarchand(graine) { rng0 = rng(graine); const o = tradeOffers(); rng0 = null; return o; },
     carte(graine, vaincus) { // lieux de la carte du monde d'un royaume : identifiant, type, niveau, garnison, butin, trajet
@@ -2110,6 +2134,7 @@ async function start() {
       return null;
     },
   };
+  if (!TEST && !HEADLESS && /[?&]connecte\b/.test(location.search)) { const sc = document.createElement('script'); sc.src = 'js/connecte.js'; document.body.appendChild(sc); } // mode connecté expérimental : jamais chargé sans ce paramètre
   if (TEST && !HEADLESS) { const sc = document.createElement('script'); sc.src = DUEL ? 'tests/duel.js' : 'tests/scenarios.js'; document.body.appendChild(sc); }
 }
 window.__roeReady = start();

@@ -49,19 +49,27 @@ export function avancer(R, s, now) { // ce que l'horloge du serveur a fait mûri
 
 export function appliquer(R, s, c, now) { // une commande : modifie s et renvoie { op, delta } ou { refus }
   if (!c || typeof c !== 'object') return refus('commande illisible');
-  if (c.k === 'recolte') { // déclaration bornée par ce que les villageois et les fermes ont pu produire depuis la dernière
-    const dt = Math.max(0, Math.min(FENETRE, (now - s.t) / 1000)), r = R.ecoRates(s.tech), d = {};
-    let temps = s.unites.villageois * dt; // secondes de villageois disponibles, toutes ressources confondues
+  if (c.k === 'recolte') { // déclaration bornée par ce que villageois et fermes ont pu produire
+    // Le droit à récolter s'accumule avec le temps (secondes de villageois, secondes de ferme), jusqu'à FENETRE secondes d'avance :
+    // un chargement de charrette livré d'un coup n'est pas perdu, et rien ne s'accumule navigateur fermé au-delà de ce plafond.
+    const dt = Math.max(0, (now - s.t) / 1000), r = R.ecoRates(s.tech), d = {};
     const fermes = s.b.filter((b) => b.type === 'ferme' && fait(b, now)).length;
+    s.droit = Math.min(FENETRE * s.unites.villageois, (s.droit || 0) + s.unites.villageois * dt);
+    s.droitF = Math.min(FENETRE * fermes, (s.droitF || 0) + fermes * dt);
     for (const k of RES) {
       const dit = Number(c.res && c.res[k]); if (!Number.isFinite(dit) || dit < 0) return refus('récolte illisible');
-      let n = dit;
-      if (k === 'food') { const champs = Math.min(n, fermes * r.farm * dt); n -= champs; const main = Math.min(n, temps * r.food); temps -= main / r.food; n = champs + main; }
-      else { n = Math.min(n, temps * r[k]); temps -= n / r[k]; }
-      n = Math.floor(n); if (n > 0) { s.res[k] += n; d[k] = n; }
+      let n = Math.floor(dit);
+      if (k === 'food') { const champs = Math.min(n, Math.floor(s.droitF * r.farm)); s.droitF -= champs / r.farm; const main = Math.min(n - champs, Math.floor(s.droit * r.food)); s.droit -= main / r.food; n = champs + main; }
+      else { n = Math.min(n, Math.floor(s.droit * r[k])); s.droit -= n / r[k]; }
+      if (n > 0) { s.res[k] += n; d[k] = n; }
     }
     s.t = now;
     return { op: 'recolte', delta: d, declare: c.res, secondes: Math.round(dt) };
+  }
+  if (c.k === 'recensement') { // le navigateur déclare ses troupes vivantes : l'état officiel ne peut que baisser (pertes aux raids)
+    const d = {}; let change = false;
+    for (const u in s.unites) { const q = Number(c.unites && c.unites[u]); if (!Number.isInteger(q) || q < 0) continue; if (q < s.unites[u]) { d[u] = q - s.unites[u]; s.unites[u] = q; change = true; } }
+    return { op: 'recensement', delta: {}, pertes: d, change };
   }
   if (c.k === 'construire') {
     const d = R.B[c.type];
@@ -80,8 +88,10 @@ export function appliquer(R, s, c, now) { // une commande : modifie s et renvoie
     const b = s.b.find((x) => x.id === c.id);
     if (!b || b.type === 'donjon') return refus('bâtiment introuvable');
     if (s.file.some((q) => q.b === b.id) || s.recherche.some((q) => q.b === b.id)) return refus('bâtiment occupé');
+    const delta = {}, part = fait(b, now) ? 0.5 : 1; // même remboursement que le jeu : moitié du coût, tout pour un chantier
+    for (const k in R.B[b.type].cost) { const q = Math.floor(R.B[b.type].cost[k] * part); if (q) { s.res[k] += q; delta[k] = q; } }
     s.b = s.b.filter((x) => x !== b);
-    return { op: 'demolir', delta: {}, id: b.id };
+    return { op: 'demolir', delta, id: b.id };
   }
   if (c.k === 'former') {
     const u = R.U[c.u], b = s.b.find((x) => x.id === c.b);
