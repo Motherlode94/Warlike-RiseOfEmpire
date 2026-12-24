@@ -119,7 +119,7 @@ La partie est rangée dans le stockage du navigateur. Toute sauvegarde lue est r
 
 ## Mode connecté expérimental (0.10.0)
 
-La version publique reste la 0.9.1. Le mode connecté ne se charge qu'avec `index.html?connecte` et il est réservé aux testeurs qui ont reçu un code.
+La version publique est la 0.9.2 (0.9.1 plus les événements de saison et la progression hors ligne). Le mode connecté ne se charge qu'avec `index.html?connecte` et il est réservé aux testeurs qui ont reçu un code.
 
 - Le serveur (`worker/`) valide chaque action et garde le royaume officiel. Le jeu continue d'animer le royaume à l'écran.
 - Trois royaumes séparés dans le navigateur : hors ligne, en ligne (0.9.1), connecté (0.10.0). Le mode local reste entièrement autonome.
@@ -148,11 +148,23 @@ Limites connues : le serveur ne simule pas les combats du royaume (raids, ennemi
 
 Essais de bout en bout dans un navigateur réel, profils PC, téléphone Android et tablette émulés : `python3 tests/connecte_e2e.py` (liaison, 25 contrôles) et `python3 tests/connecte_jeu_e2e.py` (jeu, 24 contrôles).
 
-## Noël au royaume (extension de saison)
+## Événements de saison (ROE.EVENT)
 
-Du 20 décembre au 6 janvier, pour tous les joueurs et dans tous les modes : royaume sous la neige, arbres enneigés, sapin décoré devant le donjon, neige qui tombe, et un bouton « Noël » avec trois cadeaux à gagner en jouant (rentrer 150 de bois, rentrer 150 de nourriture, former 3 unités). Chaque cadeau s'ouvre une fois par hiver, sans limite de jour. En mode connecté, le serveur valide chaque cadeau : une fois, et seulement pendant l'événement ; il ne peut pas vérifier la progression elle-même.
+Un événement est une entrée du tableau `EVENTS` de `js/game.js` : dates, décor (teintes du sol, arbres de remplacement, monument devant le donjon, météo), objectifs, récompenses et textes. `js/evenement.js` affiche n'importe quel événement sans en connaître aucun. Les décorations sont produites par `tools/gen_assets.py` et restent dans `assets/sprites`, pour resservir.
 
-Le décor ne change ni les règles ni les combats. `?noel=non` le retire, `?noel=oui` le montre hors saison. Essai : `python3 tests/noel_e2e.py` (14 contrôles).
+Premier événement : **Noël au royaume**, du 20 décembre au 6 janvier, pour tous les joueurs et dans tous les modes. Royaume sous la neige, arbres enneigés, sapin décoré devant le donjon, et trois cadeaux à gagner en jouant (rentrer 150 de bois, rentrer 150 de nourriture, former 3 unités), une fois par hiver, sans limite de jour.
+
+En mode connecté, le serveur tient ses propres compteurs : récoltes qu'il a lui-même créditées, formations qu'il a lui-même menées à terme. Un objectif n'est validé que sur ces compteurs ; ceux du navigateur ne comptent pas, et le panneau affiche la progression officielle.
+
+À venir, un par un : Nouvel An, printemps, Pâques, été, Halloween, anniversaire du jeu, événements propres aux civilisations. Deux événements ne peuvent pas se chevaucher (un essai le vérifie).
+
+Le décor ne change ni les règles ni les combats. `?evenement=non` le retire, `?evenement=noel` le montre hors saison. Essais : `node tests/evenement.test.mjs` (dates et définitions) et `python3 tests/evenement_e2e.py` (18 contrôles en navigateur).
+
+## Progression hors ligne (ROE.05)
+
+Navigateur fermé, les villageois restés à la récolte et les fermes produisent au ralenti : 1 % de leur cadence de pointe, à partir de 5 minutes d'absence et pour 8 heures au plus. Trois villageois au bois pendant deux heures rapportent 270 de bois. Chantiers, formations, recherches et expéditions avancent comme avant. Aucun raid pendant l'absence. Le gain est annoncé au retour.
+
+En mode connecté, c'est le serveur qui crédite l'absence, d'après son horloge, les villageois et les fermes officiels, et la répartition observée lors de la dernière récolte créditée. Une attaque subie ne compte pas comme une présence. Essai : `python3 tests/hors_ligne_e2e.py` (11 contrôles). Les valeurs sont un premier réglage, à revoir avec l'équilibrage (ROE.06).
 
 ## Non-régression automatique
 

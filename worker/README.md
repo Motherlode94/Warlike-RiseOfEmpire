@@ -186,3 +186,9 @@ Les comptes WarLike Server remplaceront le code de testeur avant toute ouverture
 La route répond 503 tant que la variable `COMPTES_URL` n'est pas posée. Seule `https://warlike-server.pages.dev` est admise (ou un poste local pour les essais). À n'ouvrir qu'après la mise en production, côté WarLike Server, de la branche `rise-of-empire-access` et de sa migration 0020.
 
 Essai : `python3 tests/connecte_compte_e2e.py` (11 contrôles) contre un faux serveur de comptes local qui applique le même contrat. Ce n'est pas un essai contre WarLike Server.
+
+### Événements de saison et progression hors ligne
+
+- Compteurs officiels (`etat.stat`) : récoltes créditées par le serveur et formations menées à terme par lui. La commande `evenement` (`id`, `n`) n'accorde une récompense que si ces compteurs atteignent l'objectif, pendant l'événement, une fois par édition (`etat.ev`).
+- Progression hors ligne : à chaque appel d'un joueur, son dernier passage est noté (`presence`). Après cinq minutes d'absence au moins, le serveur crédite l'économie au ralenti (`hors-ligne` au grand livre, `etat.absence` pour l'annonce), huit heures au plus.
+- `/diag/absence` (jeton de diagnostic) recule le dernier passage d'un royaume d'essai, pour les essais automatiques.

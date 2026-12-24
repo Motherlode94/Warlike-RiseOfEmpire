@@ -27,9 +27,30 @@ export function offres(R, s, id, now) { // offres du passage courant : les même
   const passage = Math.floor(now / PASSAGE), pris = s.marche.passage === passage ? s.marche.pris : [0, 0, 0];
   return { passage, fin: (passage + 1) * PASSAGE, offres: R.offresMarchand(hache(id + ':' + passage + ':' + s.graine)).map((o, i) => ({ i, donne: o.a, quantite: o.n, recoit: o.b, gain: o.m, reste: Math.max(0, o.left - pris[i]) })) };
 }
+// Compteurs officiels : ce que le serveur a lui-même crédité (récolte bornée) ou mené à terme (formations). Les objectifs d'événement s'y mesurent.
+function compteurs(R, s) { if (!s.stat) s.stat = {}; for (const k of R.EV_STATS) if (!Number.isFinite(s.stat[k])) s.stat[k] = 0; }
+export function evenement(R, s, now) { // événement en cours ; ouvre l'édition du royaume à son premier passage (base des compteurs)
+  compteurs(R, s);
+  const def = R.evenementLe(now); if (!def) return null;
+  const an = R.evenementAn(def, now);
+  if (!s.ev || s.ev.id !== def.id || s.ev.an !== an) s.ev = { id: def.id, an, base: { ...s.stat }, pris: [] };
+  return { id: def.id, def };
+}
+// Progression hors ligne (ROE.05) : même règle que le jeu (R.gainAbsence), avec les chiffres du serveur. Les villageois officiels
+// sont répartis comme lors de leur dernière récolte créditée ; chaque ferme bâtie compte. Rien ne vient du navigateur.
+export function absence(R, s, sec, now) {
+  const fermes = s.b.filter((b) => b.type === 'ferme' && fait(b, now)).length, travail = { farm: fermes };
+  for (const k of RES) travail[k] = s.unites.villageois * ((s.mix && s.mix[k]) || 0);
+  const g = R.gainAbsence(sec, R.ecoRates(s.tech), travail);
+  if (!Object.keys(g).length) return null;
+  compteurs(R, s); for (const k in g) { s.res[k] += g[k]; s.stat[k] += g[k]; }
+  const duree = Math.round(Math.min(R.HORS_LIGNE.max, sec)); s.absence = { quand: now, duree, gain: g }; // gardé dans l'état : le jeu l'annonce une fois au retour
+  return { op: 'hors-ligne', delta: g, duree };
+}
 export function avancer(R, s, now) { // ce que l'horloge du serveur a fait mûrir : formations, recherches, âge
   const faits = [];
-  for (const q of s.file.filter((x) => x.fin <= now)) { s.unites[q.u]++; faits.push({ op: 'formation-finie', u: q.u }); }
+  evenement(R, s, now); // compteurs officiels, et édition de l'événement en cours
+  for (const q of s.file.filter((x) => x.fin <= now)) { s.unites[q.u]++; s.stat.trained++; faits.push({ op: 'formation-finie', u: q.u }); }
   s.file = s.file.filter((x) => x.fin > now);
   for (const q of s.recherche.filter((x) => x.fin <= now)) { s.tech.push(q.id); faits.push({ op: 'recherche-finie', id: q.id }); }
   s.recherche = s.recherche.filter((x) => x.fin > now);
@@ -62,8 +83,10 @@ export function appliquer(R, s, c, now) { // une commande : modifie s et renvoie
       let n = Math.floor(dit);
       if (k === 'food') { const champs = Math.min(n, Math.floor(s.droitF * r.farm)); s.droitF -= champs / r.farm; const main = Math.min(n - champs, Math.floor(s.droit * r.food)); s.droit -= main / r.food; n = champs + main; }
       else { n = Math.min(n, Math.floor(s.droit * r[k])); s.droit -= n / r[k]; }
-      if (n > 0) { s.res[k] += n; d[k] = n; }
+      if (n > 0) { s.res[k] += n; d[k] = n; s.stat[k] += n; }
     }
+    // Répartition observée des villageois entre les ressources (temps de travail crédité) : sert à la progression hors ligne
+    { const temps = {}; let tout = 0; for (const k of RES) { temps[k] = (d[k] || 0) / r[k]; tout += temps[k]; } if (tout > 0) { s.mix = {}; for (const k of RES) s.mix[k] = temps[k] / tout; } }
     s.t = now;
     return { op: 'recolte', delta: d, declare: c.res, secondes: Math.round(dt) };
   }
@@ -164,14 +187,16 @@ export function appliquer(R, s, c, now) { // une commande : modifie s et renvoie
     s.unites.villageois = 1;
     return { op: 'refugie', delta: {} };
   }
-  if (c.k === 'noel') { // Noël au royaume : un cadeau, une fois par hiver, seulement pendant l'événement (horloge du serveur). La progression elle-même n'est pas vérifiable ici.
-    const cadeau = R.NOEL.cadeaux[c.n];
-    if (!Number.isInteger(c.n) || !cadeau) return refus('cadeau inconnu');
-    if (!R.noelActif(now)) return refus('l\'événement de Noël est terminé');
-    const an = R.noelAn(now); if (!s.noel || s.noel.an !== an) s.noel = { an, pris: [] };
-    if (s.noel.pris.includes(c.n)) return refus('cadeau déjà ouvert');
-    s.noel.pris.push(c.n); for (const k in cadeau.gain) s.res[k] += cadeau.gain[k];
-    return { op: 'noel', delta: { ...cadeau.gain }, cadeau: c.n };
+  if (c.k === 'evenement' || c.k === 'noel') { // événement de saison : l'objectif est vérifié sur les compteurs du serveur, jamais sur ceux du navigateur
+    const id = c.k === 'noel' ? 'noel' : c.id, ev = evenement(R, s, now);
+    if (!ev || ev.id !== id) return refus('cet événement n\'est pas en cours');
+    const o = ev.def.objectifs[c.n];
+    if (!Number.isInteger(c.n) || !o) return refus('objectif inconnu');
+    if (s.ev.pris.includes(c.n)) return refus('récompense déjà ouverte');
+    const acquis = (s.stat[o.stat] || 0) - (s.ev.base[o.stat] || 0);
+    if (acquis < o.n) return refus('objectif non atteint dans le royaume officiel (' + Math.floor(acquis) + ' sur ' + o.n + ')');
+    s.ev.pris.push(c.n); for (const k in o.gain) s.res[k] += o.gain[k];
+    return { op: 'evenement', delta: { ...o.gain }, evenement: id, objectif: c.n };
   }
   if (c.k === 'prime') { // or des combats (ennemis abattus, raid repoussé, camp détruit) : le serveur ne voit pas ces combats, il borne ce qu'ils peuvent rapporter
     const dit = Number(c.or); if (!Number.isFinite(dit) || dit < 0) return refus('prime illisible');

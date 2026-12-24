@@ -1,5 +1,5 @@
 /* Warlike – Rise of Empire · mode connecté expérimental (0.10.0)
- * Chargé seulement avec index.html?connecte : sans ce paramètre, le jeu public reste tel quel (0.9.1).
+ * Chargé seulement avec index.html?connecte : sans ce paramètre, le jeu public reste tel quel (0.9.2).
  * Le jeu continue d'animer le royaume à l'écran ; ce fichier soumet chaque action du joueur au serveur autoritaire
  * (worker/), qui valide et garde l'état officiel. L'écran est réaligné sur l'état officiel dès que plus rien n'est en attente.
  *   1. couche API : un seul point de passage vers le serveur ;
@@ -51,7 +51,7 @@ const etatValide = (e) => !!e && Number.isInteger(e.v) && e.res && RES.every((k)
 
 // ------------------------------------------------------------------ 2. file de commandes
 const L = { moi: lire(K_ID), actif: false, etat: 'local', v: 0, officiel: null, file: [], recolte: zero(), pertes: zero(), or: 0, dernier: 0, dernierAuto: 0, erreurs: [], journal: [], conflits: 0, rejoues: 0, rebatis: 0, ajustes: 0, envoi: false, prochain: 0, recul: 0,
-  extra: {}, decalage: 0, marchand: null, marchandT: 0, cibles: [], ciblesT: 0, autre: false, recenser: false, vu: Number(lire(K_ID + '-vu')) || 0 };
+  extra: {}, decalage: 0, marchand: null, marchandT: 0, cibles: [], ciblesT: 0, autre: false, recenser: false, vu: Number(lire(K_ID + '-vu')) || 0, vuAbs: Number(lire(K_ID + '-abs')) || 0 };
 { const f = lire(K_FILE); if (f && Array.isArray(f.file)) { L.file = f.file.filter((x) => x && typeof x.lot === 'string' && Array.isArray(x.cmds)); for (const k of RES) { L.recolte[k] = Number(f.recolte && f.recolte[k]) || 0; L.pertes[k] = Number(f.pertes && f.pertes[k]) || 0; } L.or = Number(f.or) || 0; } }
 const garder = () => ecrire(K_FILE, { file: L.file, recolte: L.recolte, pertes: L.pertes, or: L.or });
 const erreur = (t) => { L.erreurs.unshift({ quand: Date.now(), texte: String(t).slice(0, 160) }); L.erreurs.length = Math.min(L.erreurs.length, 8); };
@@ -94,7 +94,7 @@ function resoudre(c) { // traduit une commande du jeu en commande du serveur ; n
   if (c.k === 'demolir' || c.k === 'ruine') o.id = b.id; else o.b = b.id;
   return o;
 }
-const NOMS = { construire: (c) => 'Construction : ' + c.type, demolir: () => 'Démolition', former: (c) => 'Formation : ' + c.u, rechercher: (c) => 'Recherche : ' + c.id, age: () => 'Passage d\'âge', echange: () => 'Échange avec le marchand', expedition: () => 'Départ en expédition', quete: () => 'Objectif atteint', refugie: () => 'Réfugié', noel: () => 'Cadeau de Noël', ruine: () => 'Bâtiment perdu', recolte: () => 'Récolte et effectifs' };
+const NOMS = { construire: (c) => 'Construction : ' + c.type, demolir: () => 'Démolition', former: (c) => 'Formation : ' + c.u, rechercher: (c) => 'Recherche : ' + c.id, age: () => 'Passage d\'âge', echange: () => 'Échange avec le marchand', expedition: () => 'Départ en expédition', quete: () => 'Objectif atteint', refugie: () => 'Réfugié', evenement: () => 'Récompense d\'événement', ruine: () => 'Bâtiment perdu', recolte: () => 'Récolte et effectifs' };
 const nomCmd = (c) => (NOMS[c.k] ? NOMS[c.k](c) : c.k);
 
 // ------------------------------------------------------------------ 3. synchronisation
@@ -114,7 +114,7 @@ function ecran(e) { // réaligne l'écran sur l'état officiel ; seulement quand
     R.officiel(s);
   }
   L.autre = false;
-  R.heros(e.heros); R.noelOfficiel(e);
+  R.heros(e.heros); R.evenement.officiel(e);
   // expéditions : chaque marche locale validée par le serveur reçoit son résultat officiel ; une marche inconnue du serveur rentre
   const prises = new Set(R.marches().filter((m) => m.off).map((m) => m.off.id));
   for (const m of R.marches().filter((x) => x.srv && !x.off)) {
@@ -124,6 +124,10 @@ function ecran(e) { // réaligne l'écran sur l'état officiel ; seulement quand
 }
 function adopter(e, extra) { // l'état officiel fait foi
   L.officiel = e; L.v = e.v; L.dernier = Date.now(); L.etat = 'connecté'; L.recul = 0;
+  if (e.absence && e.absence.quand > L.vuAbs) { // retour d'absence : ce que le serveur a crédité, annoncé une fois
+    const t = 'Pendant vos ' + R.dureeTexte(e.absence.duree) + ' d\'absence · ' + R.gainTexte(e.absence.gain);
+    L.journal.unshift({ quand: e.absence.quand, texte: t }); L.journal.length = Math.min(L.journal.length, 8); R.toast(t); L.vuAbs = e.absence.quand; ecrire(K_ID + '-abs', L.vuAbs);
+  }
   if (extra) {
     L.extra = extra;
     for (const p of (extra.subis || []).slice().reverse()) if (p.quand > L.vu) { // pillages subis depuis la dernière visite

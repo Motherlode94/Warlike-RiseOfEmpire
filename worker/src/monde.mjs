@@ -5,7 +5,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { makeEngine } from '../../server/roe-sim.js';
 import { corpusCases } from '../../server/corpus.mjs';
 import GOLD_TEXT from '../../tests/golden-sieges.json';
-import { royaumeNeuf, avancer, appliquer, offres, UNITES_ARMEE } from './economie.mjs';
+import { royaumeNeuf, avancer, appliquer, offres, absence, UNITES_ARMEE } from './economie.mjs';
 
 const RES = ['food', 'wood', 'stone', 'gold'];
 const LOCK = 900e3, SHIELD = 3600e3, RETRY = 1800e3; // session et verrou 15 min, bouclier 1 h, même cible 30 min
@@ -47,6 +47,7 @@ export class Monde extends DurableObject {
       CREATE TABLE IF NOT EXISTS joueur (id TEXT PRIMARY KEY, nom TEXT NOT NULL, jeton_sha TEXT NOT NULL, fiche TEXT NOT NULL, empreinte TEXT NOT NULL, origine TEXT NOT NULL, migre_le INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS eco_lot (royaume TEXT NOT NULL, lot TEXT NOT NULL, version INTEGER NOT NULL, quand INTEGER NOT NULL, reponse TEXT NOT NULL, PRIMARY KEY (royaume, lot));
       CREATE TABLE IF NOT EXISTS joueur_test (id TEXT PRIMARY KEY, nom TEXT NOT NULL, jeton_sha TEXT NOT NULL, cree INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS presence (id TEXT PRIMARY KEY, vu INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS joueur_compte (compte_sha TEXT PRIMARY KEY, id TEXT NOT NULL, lie INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS joueur_jeton (jeton_sha TEXT PRIMARY KEY, id TEXT NOT NULL, cree INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS meta (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL);
@@ -86,7 +87,7 @@ export class Monde extends DurableObject {
     if (op === 'ping') { const n = this.naissance(); return out({ ok: true, phase: 'experimental', objet: this.ctx.id.toString(), nom_objet: 'monde-essai', stockage_ne_le: n.ne_le, germe: n.germe, version: this.version(), lots: this.one('SELECT COUNT(*) n FROM eco_lot').n, royaumes: this.one('SELECT COUNT(*) n FROM royaume').n, officiels: this.one('SELECT COUNT(*) n FROM officiel').n, eco: this.one('SELECT COUNT(*) n FROM eco').n, sessions: this.one('SELECT COUNT(*) n FROM session').n, livre: this.one('SELECT COUNT(*) n FROM livre').n }); }
     if (op === 'vider') { // purge des royaumes d'essai, sur demande explicite ; la table meta (naissance, marqueur) n'est jamais effacée
       if (b.confirmer !== true) return out({ error: 'purge non confirmée' }, 400);
-      this.sql.exec('DELETE FROM livre; DELETE FROM session; DELETE FROM royaume; DELETE FROM officiel; DELETE FROM eco; DELETE FROM eco_lot; DELETE FROM joueur_test; DELETE FROM joueur_compte; DELETE FROM joueur_jeton;'); return out({ ok: true });
+      this.sql.exec('DELETE FROM livre; DELETE FROM session; DELETE FROM royaume; DELETE FROM officiel; DELETE FROM eco; DELETE FROM eco_lot; DELETE FROM joueur_test; DELETE FROM joueur_compte; DELETE FROM joueur_jeton; DELETE FROM presence;'); return out({ ok: true });
     }
     if (op === 'marque/poser') { // marqueur de persistance : un jeton unique, daté, avec la version du Worker qui l'a posé
       const m = { jeton: crypto.randomUUID(), pose_le: Date.now(), version: this.version(), germe: this.naissance().germe };
@@ -99,6 +100,11 @@ export class Monde extends DurableObject {
     }
     if (op.startsWith('migration/')) return this.migration(op.slice(10), b, now);
     if (op.startsWith('eco/')) { try { return await this.economie(op.slice(4), b, now); } catch (e) { if (e instanceof Refus) return out({ error: 'commande ' + (e.i + 1) + ' refusée : ' + e.refus, commande: e.i }, 400); throw e; } }
+    if (op === 'absence') { // essais : recule le dernier passage d'un joueur, pour jouer un retour après une absence
+      if (!isId(b.id)) return out({ error: 'identifiant invalide' }, 400);
+      this.sql.exec('INSERT INTO presence (id, vu) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET vu = excluded.vu', b.id, now - int(b.secondes, 0, 1e7) * 1000);
+      return out({ ok: true });
+    }
     if (op === 'doter') { // essais : donne des ressources, des troupes ou un âge à un royaume d'essai ; inscrit au grand livre comme une dotation
       if (!isId(b.id)) return out({ error: 'identifiant invalide' }, 400);
       const R = await getEngine();
@@ -277,6 +283,14 @@ export class Monde extends DurableObject {
     const empreinte = await this.sha(m[2]);
     if (!j || (j.jeton_sha !== empreinte && !this.one('SELECT 1 x FROM joueur_jeton WHERE jeton_sha = ? AND id = ?', empreinte, m[1]))) return out({ error: 'accès refusé' }, 401);
     b.id = m[1]; // le royaume est celui du jeton, quoi que dise la requête
+    // Présence : dernier passage du joueur lui-même (une attaque subie n'en est pas un). Au retour d'une absence, l'économie au ralenti
+    // est créditée d'après l'état officiel et l'horloge du serveur (ROE.05). Lecture et écriture se suivent sans attente : deux onglets ne comptent pas deux fois.
+    const vu = this.one('SELECT vu FROM presence WHERE id = ?', b.id);
+    this.sql.exec('INSERT INTO presence (id, vu) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET vu = excluded.vu', b.id, now);
+    if (vu && now - vu.vu >= 300e3) {
+      const R = await getEngine();
+      this.tx(() => { const A = this.charger(R, b.id, now); if (!A) return; const f = absence(R, A.s, (now - vu.vu) / 1000, now); if (f) this.enregistrer(b.id, A.s, now, 'serveur', A.faits.concat([f])); });
+    }
     if (op === 'etat') { const R = await getEngine(), st = this.statut(b.id); const r = await this.economie('etat', b, now); const d = await r.json(); const subis = this.sql.exec('SELECT l.etoiles, l.butin, l.quand, j.nom FROM livre l LEFT JOIN joueur_test j ON j.id = l.attaquant WHERE l.cible = ? ORDER BY l.quand DESC LIMIT 5', b.id).toArray().map((l) => ({ par: l.nom || 'un royaume', etoiles: l.etoiles, butin: JSON.parse(l.butin), quand: l.quand }));
       return out({ ...d, nom: j.nom, bouclier: st.bouclier, trophees: st.trophees, subis, serveur: now }, r.status); }
     if (['commandes', 'marchand', 'carte', 'livre'].includes(op)) { try { return await this.economie(op, b, now); } catch (e) { if (e instanceof Refus) return out({ error: 'commande ' + (e.i + 1) + ' refusée : ' + e.refus, commande: e.i, refus: e.refus }, 400); throw e; } }

@@ -10,7 +10,8 @@ const opt = new Set(process.argv.slice(2));
 const suites = [
   ['Moteur serveur à jour', 'node', ['tools/build_engine.mjs', '--check'], racine],
   ['Rejeu des assauts de référence', 'node', ['tests/replay.test.mjs'], racine],
-  ['Service en ligne 0.9.1', 'node', ['tests/api.test.mjs'], racine],
+  ['Service en ligne', 'node', ['tests/api.test.mjs'], racine],
+  ['Événements de saison : dates et définitions', 'node', ['tests/evenement.test.mjs'], racine],
   ['Worker : page de diagnostic et certification', 'npm', ['test'], worker],
   ['Worker : répétition de migration', 'npm', ['run', 'test:migration'], worker],
   ['Worker : construction à blanc', 'npx', ['wrangler', 'deploy', '--dry-run'], worker],
@@ -20,7 +21,8 @@ if (!opt.has('--rapide')) suites.push(
   ['Navigateur : scénarios du jeu et duel', 'python3', ['tests/jeu_e2e.py'], racine],
   ['Navigateur : mode connecté, liaison', 'python3', ['tests/connecte_e2e.py'], racine],
   ['Navigateur : mode connecté, jeu', 'python3', ['tests/connecte_jeu_e2e.py'], racine],
-  ['Navigateur : Noël au royaume', 'python3', ['tests/noel_e2e.py'], racine],
+  ['Navigateur : événements de saison', 'python3', ['tests/evenement_e2e.py'], racine],
+  ['Navigateur : progression hors ligne', 'python3', ['tests/hors_ligne_e2e.py'], racine],
   ['Navigateur : mode connecté, comptes WarLike (faux serveur de comptes)', 'python3', ['tests/connecte_compte_e2e.py'], racine]);
 
 const bilan = [];

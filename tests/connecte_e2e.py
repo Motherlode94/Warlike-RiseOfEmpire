@@ -21,7 +21,7 @@ async def main():
 
         print('Jeu public sans le paramètre : inchangé')
         ctx, pg = await page(); await pg.goto(JEU + '/'); await pg.wait_for_function('window.__roe'); await pg.wait_for_timeout(500)
-        verifie('aucun mode connecté chargé, version 0.9.1 affichée', await pg.evaluate("!window.__lien && !document.getElementById('lienBtn') && document.querySelector('#menu').textContent.includes('0.9.1')"))
+        verifie('aucun mode connecté chargé, version 0.9.2 affichée', await pg.evaluate("!window.__lien && !document.getElementById('lienBtn') && document.querySelector('#menu').textContent.includes('0.9.2')"))
         await ctx.close()
 
         print('PC : inscription, construction, recrutement, récolte')
