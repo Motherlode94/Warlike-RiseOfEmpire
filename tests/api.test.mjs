@@ -1,7 +1,7 @@
 // Contrôles du service en ligne hors navigateur, moteur du jeu compris : node tests/api.test.mjs
 // Couvre les sessions d'assaut, la validation des armées, le rejeu par le serveur, les requêtes rejouées et la concurrence.
 import { handle } from '../functions/api/[[route]].js';
-import { makeEngine } from '../server/engine.js';
+import { makeEngine } from '../server/roe-sim.js';
 import assert from 'node:assert/strict';
 
 const store = new Map(); let writes = 0, lag = 0;

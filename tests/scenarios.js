@@ -410,6 +410,21 @@ const tests = [
     ok(R.importSave(file) && S().res.gold === 777 && S().b.some((b) => b.type === 'maison') && vil().length === 3, 'l\'import n\'a pas restauré le royaume');
     R.sim(3);
   }],
+  ['Royaumes : le royaume en ligne naît neuf, à part du royaume hors ligne, et ne s\'importe pas', () => {
+    const mem = fakeStore(); R.setStore(mem);
+    rich(); R.place('maison', true); S().res.gold = 4321; R.save();
+    const file = JSON.stringify(R.snapshot()), localSeed = S().seed;
+    ok(R.slot() === 'local' && R.switchSlot('online') && R.slot() === 'online', 'passage au royaume en ligne impossible');
+    ok(S().b.length === 1 && S().res.gold === 100 && S().seed !== localSeed && vil().length === 3, 'le royaume en ligne devrait partir de zéro');
+    ok(!R.importSave(file) && S().res.gold === 100, 'un fichier a été importé dans le royaume en ligne');
+    R.place('ferme', true); S().res.gold = 55; R.save();
+    ok(R.switchSlot('local') && S().res.gold === 4321 && S().b.some((b) => b.type === 'maison') && !S().b.some((b) => b.type === 'ferme'), 'le royaume hors ligne n\'est pas revenu intact');
+    ok(R.boot() === 'save' && R.slot() === 'local' && S().res.gold === 4321, 'au redémarrage, le royaume hors ligne devrait revenir');
+    R.switchSlot('online');
+    ok(R.boot() === 'save' && R.slot() === 'online' && S().res.gold === 55 && S().b.some((b) => b.type === 'ferme'), 'au redémarrage, le royaume en ligne devrait revenir');
+    ok(mem.get(R.keys.SAVE_KEY) !== mem.get(R.keys.SAVE_KEY + '-online'), 'les deux royaumes partagent le même fichier');
+    R.sim(3); R.setStore(null);
+  }],
   ['Sauvegarde : absence d\'une heure, et un royaume sans villageois ni nourriture se relève', () => {
     rich(); const b = R.place('caserne', false);
     const snap = JSON.parse(JSON.stringify(R.snapshot())); snap.t = Date.now() - 3600e3;

@@ -1,4 +1,4 @@
-// Fabrique server/engine.js : le moteur du jeu (js/game.js) emballé pour tourner sans écran dans le service en ligne.
+// Fabrique server/roe-sim.js : le moteur du jeu (js/game.js) emballé pour tourner sans écran dans le service en ligne.
 // Le serveur rejoue ainsi les assauts avec exactement le même code que le navigateur.
 //   node tools/build_engine.mjs          écrit le fichier
 //   node tools/build_engine.mjs --check  échoue si le fichier n'est plus à jour avec js/game.js
@@ -25,9 +25,9 @@ const head = [
   '',
 ].join('\n');
 const out = head + game + '\n  await window.__roeReady;\n  return window.__roe;\n}\n';
-const file = join(root, 'server/engine.js');
+const file = join(root, 'server/roe-sim.js');
 if (process.argv.includes('--check')) {
   let cur = ''; try { cur = readFileSync(file, 'utf8'); } catch (e) { /* absent */ }
-  if (cur !== out) { console.error('server/engine.js est en retard sur js/game.js : lancer node tools/build_engine.mjs'); process.exit(1); }
+  if (cur !== out) { console.error('server/roe-sim.js est en retard sur js/game.js : lancer node tools/build_engine.mjs'); process.exit(1); }
   console.log('moteur serveur à jour');
-} else { writeFileSync(file, out); console.log('server/engine.js écrit (' + Math.round(out.length / 1024) + ' Ko)'); }
+} else { writeFileSync(file, out); console.log('server/roe-sim.js écrit (' + Math.round(out.length / 1024) + ' Ko)'); }

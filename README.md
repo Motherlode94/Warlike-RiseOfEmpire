@@ -4,7 +4,7 @@ Jeu de stratégie / gestion médiéval en vue 3/4 isométrique, **jouable unique
 
 Aucune dépendance, aucun build : HTML + Canvas 2D + JavaScript.
 
-État : **prototype 0.9**.
+État : **prototype 0.9.1**.
 
 ## Lancer
 
@@ -90,13 +90,17 @@ Le serveur, pas le navigateur de l'attaquant.
 
 1. `assault/start` : le serveur ouvre une session. Il fige le royaume de la cible, valide l'armée (population, unités et recherches permises par l'âge) et tire la graine du hasard.
 2. Le joueur mène l'assaut. Le combat avance à pas fixe (20 tours par seconde) et chaque ordre est noté avec son numéro de tour.
-3. `assault/finish` : le navigateur n'envoie que ce journal d'ordres. Le serveur rejoue l'assaut avec le moteur du jeu lui-même (`server/engine.js`, fabriqué à partir de `js/game.js` par `node tools/build_engine.mjs`) et en tire le résultat officiel : étoiles, butin, pertes, bouclier.
+3. `assault/finish` : le navigateur n'envoie que ce journal d'ordres. Le serveur rejoue l'assaut avec le moteur du jeu lui-même (`server/roe-sim.js`, fabriqué à partir de `js/game.js` par `node tools/build_engine.mjs`) et en tire le résultat officiel : étoiles, butin, pertes, bouclier.
 
 Chaque effet porte l'identifiant de la session : une requête rejouée, même en parallèle, n'est comptée qu'une fois. Une session est liée à son joueur, expire au bout de 15 minutes, et une cible ne peut être rouverte par le même joueur avant 30 minutes.
 
 Limites connues : le contenu d'un royaume (bâtiments, âge, réserves) reste déclaré par le navigateur de son propriétaire ; le stockage KV n'a pas de verrou, donc deux joueurs qui ouvrent une session sur la même cible au même instant peuvent passer tous les deux.
 
 Après toute modification de `js/game.js`, relancer `node tools/build_engine.mjs` (`--check` signale un moteur serveur en retard).
+
+## Deux royaumes
+
+Le navigateur garde deux royaumes distincts. Le royaume hors ligne se joue sans réseau, n'est jamais publié et peut être exporté ou importé. Le royaume en ligne naît neuf au moment de rejoindre le jeu en ligne : lui seul est visible des autres joueurs, et il ne s'importe pas. Le menu permet de passer de l'un à l'autre.
 
 ## Sauvegarde
 
@@ -109,5 +113,6 @@ La partie est rangée dans le stockage du navigateur. Toute sauvegarde lue est r
 | Scénarios du jeu | ouvrir `index.html?test` |
 | Attaque entre deux joueurs, contre le vrai service | ouvrir `index.html?duel` sur le site |
 | Service en ligne, sécurité et concurrence | `node tests/api.test.mjs` |
+| Rejeu des assauts : résultats identiques au corpus, temps de calcul et temps écoulé | `node tests/replay.test.mjs` |
 | Moteur serveur à jour | `node tools/build_engine.mjs --check` |
 | Jeu complet en local, service compris | `node tools/serve.mjs` puis http://localhost:8765 |

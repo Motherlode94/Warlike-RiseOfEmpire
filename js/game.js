@@ -1,4 +1,4 @@
-/* Warlike – Rise of Empire · prototype 0.9
+/* Warlike – Rise of Empire · prototype 0.9.1
  * Stratégie temps réel isométrique pour navigateur, sur PC et sur Android. Rien à installer.
  * Aucune dépendance, aucun build : HTML + canvas 2D + JavaScript. Les sprites viennent de assets/ (tools/gen_assets.py).
  * Principes repris des jeux de stratégie classiques : unités sélectionnées et commandées directement, villageois qui
@@ -107,7 +107,9 @@ const done = (b) => !(b.left > 0 && !b.up);
 const count = (type) => S.b.filter((b) => b.type === type && done(b)).length;
 const sumUnits = (u) => UNITS.reduce((n, k) => n + (u[k] || 0), 0);
 const armyCount = (t) => units.filter((u) => u.type === t).length;
-const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+// Distances : racine d'une somme de carrés, que tous les navigateurs calculent au bit près (Math.hypot, lui, varie d'un moteur à l'autre).
+const hyp = (dx, dy) => Math.sqrt(dx * dx + dy * dy);
+const dist = (a, b) => { const dx = a.x - b.x, dy = a.y - b.y; return Math.sqrt(dx * dx + dy * dy); };
 const mmss = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 const bc = (b) => { const n = B[b.type].size; return { x: b.x + (n - 1) / 2, y: b.y + (n - 1) / 2 }; };
 let rng0 = null; // pendant un assaut : tirage à graine, identique chez le joueur et sur le serveur
@@ -135,7 +137,11 @@ function snapshot() { // fige les unités et la carte explorée dans l'état sau
 }
 // La sauvegarde vit dans le stockage du navigateur. Trois protections : toute sauvegarde lue est réparée avant d'être
 // installée, une copie de secours de la dernière sauvegarde saine est gardée, et le joueur peut exporter un fichier.
-const BAK_KEY = SAVE_KEY + '-bak', BROKEN_KEY = SAVE_KEY + '-abimee';
+// Deux royaumes distincts dans ce navigateur : « local » se joue hors ligne et n'est jamais publié ; « online » est le royaume
+// compétitif, né au moment de rejoindre le jeu en ligne. Rien ne passe de l'un à l'autre.
+let slot = 'local';
+const slotKey = (k) => k + (slot === 'online' ? '-online' : '');
+const BAK_KEY = SAVE_KEY + '-bak', BROKEN_KEY = SAVE_KEY + '-abimee', SLOT_KEY = 'warlike-roe-slot';
 let store = null, bakT = 0, saveWarned = false, bootNote = '';
 try { if (!TEST) { localStorage.getItem(SAVE_KEY); store = { get: (k) => localStorage.getItem(k), set: (k, v) => localStorage.setItem(k, v) }; } } catch (e) { store = null; }
 const num = (v, d, lo, hi) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d);
@@ -177,35 +183,44 @@ function parseSave(text) { try { return repair(JSON.parse(text)); } catch (e) { 
 function save() {
   if (!store || !S || siege) return false; // jamais pendant un assaut : l'état courant n'est pas le royaume
   try {
-    if (Date.now() - bakT > 300e3) { const old = store.get(SAVE_KEY); if (old && parseSave(old)) { store.set(BAK_KEY, old); bakT = Date.now(); } } // copie de secours : la dernière sauvegarde relue saine
-    store.set(SAVE_KEY, JSON.stringify(snapshot()));
+    if (Date.now() - bakT > 300e3) { const old = store.get(slotKey(SAVE_KEY)); if (old && parseSave(old)) { store.set(slotKey(BAK_KEY), old); bakT = Date.now(); } } // copie de secours : la dernière sauvegarde relue saine
+    store.set(slotKey(SAVE_KEY), JSON.stringify(snapshot()));
     return true;
   } catch (e) {
     if (!saveWarned) { saveWarned = true; toast('Sauvegarde impossible dans ce navigateur (navigation privée ou stockage plein)'); }
     return false;
   }
 }
-function boot() { // installe la sauvegarde, sinon la copie de secours, sinon une partie neuve
+function boot() { // installe la sauvegarde du royaume courant, sinon sa copie de secours, sinon une partie neuve
+  try { if (store) slot = store.get(SLOT_KEY) === 'online' ? 'online' : 'local'; } catch (e) { slot = 'local'; }
   const raws = [];
-  if (store) for (const k of [SAVE_KEY, BAK_KEY]) { try { raws.push(store.get(k)); } catch (e) { raws.push(null); } }
+  if (store) for (const k of [SAVE_KEY, BAK_KEY]) { try { raws.push(store.get(slotKey(k))); } catch (e) { raws.push(null); } }
   bootNote = '';
   for (let i = 0; i < raws.length; i++) {
     const st = raws[i] && parseSave(raws[i]); if (!st) continue;
     try { init(st); simulate(0); } catch (e) { continue; } // une sauvegarde qui fait planter le jeu est écartée
-    if (i === 1) { bootNote = 'Sauvegarde abîmée : la copie de secours a été reprise'; try { store.set(BROKEN_KEY, raws[0] || ''); } catch (e) { /* ignore */ } }
-    else { try { store.set(BAK_KEY, raws[0]); bakT = Date.now(); } catch (e) { /* ignore */ } }
+    if (i === 1) { bootNote = 'Sauvegarde abîmée : la copie de secours a été reprise'; try { store.set(slotKey(BROKEN_KEY), raws[0] || ''); } catch (e) { /* ignore */ } }
+    else { try { store.set(slotKey(BAK_KEY), raws[0]); bakT = Date.now(); } catch (e) { /* ignore */ } }
     return i === 0 ? 'save' : 'backup';
   }
-  if (raws[0]) { bootNote = 'Sauvegarde illisible : nouvelle partie (l\'ancienne est gardée de côté)'; try { store.set(BROKEN_KEY, raws[0]); } catch (e) { /* ignore */ } }
+  if (raws[0]) { bootNote = 'Sauvegarde illisible : nouvelle partie (l\'ancienne est gardée de côté)'; try { store.set(slotKey(BROKEN_KEY), raws[0]); } catch (e) { /* ignore */ } }
   init(newState());
   return 'new';
 }
-function importSave(text) { // remplace le royaume par un fichier exporté ; l'actuel reste en copie de secours
-  if (siege) return false;
+function switchSlot(to) { // passe du royaume hors ligne au royaume en ligne, ou l'inverse
+  if (siege || to === slot || (to !== 'local' && to !== 'online')) return false;
+  save();
+  try { if (store) store.set(SLOT_KEY, to); } catch (e) { /* ignore */ }
+  slot = to; if (!store) { init(newState()); return true; }
+  boot(); offline();
+  return true;
+}
+function importSave(text) { // remplace le royaume hors ligne par un fichier exporté ; l'actuel reste en copie de secours
+  if (siege || slot === 'online') return false; // le royaume en ligne ne s'importe pas
   const st = parseSave(text), before = S ? JSON.stringify(snapshot()) : null;
   if (!st) return false;
   try { init(st); simulate(0); } catch (e) { if (before) init(JSON.parse(before)); return false; }
-  try { if (store && before) { store.set(BAK_KEY, before); bakT = Date.now(); } } catch (e) { /* ignore */ }
+  try { if (store && before) { store.set(slotKey(BAK_KEY), before); bakT = Date.now(); } } catch (e) { /* ignore */ }
   save();
   return true;
 }
@@ -224,7 +239,7 @@ function buildWorld() {
     if (!cl.has(ck)) cl.set(ck, r());
     let type = fixed[key(i, j)];
     if (!type) {
-      if (Math.hypot(i - PC[0] - 0.5, j - PC[1] - 0.5) < 4.3 || Math.hypot(i - EC[0] - 0.5, j - EC[1] - 0.5) < 5.2) continue;
+      if (hyp(i - PC[0] - 0.5, j - PC[1] - 0.5) < 4.3 || hyp(i - EC[0] - 0.5, j - EC[1] - 0.5) < 5.2) continue;
       const dens = cl.get(ck) > 0.55 ? 0.5 : 0.08;
       if (a < dens) type = b < 0.55 ? 'sapin' : 'chene';
       else if (a > 0.97) type = 'rocher';
@@ -330,7 +345,7 @@ function regrow(dt) { // les arbres coupés repoussent lentement, loin des bâti
   regrowT += dt; if (regrowT < 40 || !S.gone.length) return;
   regrowT = 0;
   const k = pickOne(S.gone), x = (k / N) | 0, y = k % N;
-  if (occ.has(k) || S.b.some((b) => Math.hypot(b.x - x, b.y - y) < 3.5) || units.some((u) => Math.round(u.x) === x && Math.round(u.y) === y)) return;
+  if (occ.has(k) || S.b.some((b) => hyp(b.x - x, b.y - y) < 3.5) || units.some((u) => Math.round(u.x) === x && Math.round(u.y) === y)) return;
   S.gone.splice(S.gone.indexOf(k), 1);
   const p = { kind: 'prop', type: 'sapin', x, y, amt: NODE.sapin[1] };
   props.push(p); occ.set(k, p); repath();
@@ -454,16 +469,17 @@ const GRASS = ['#5f9950', '#639d53', '#5b944d', '#67a257'];
 function buildGround() {
   if (HEADLESS) return;
   ground = paintGround(N, (i, j, r) => {
-    const d = Math.hypot(i - PC[0] - 0.5, j - PC[1] - 0.5), e = Math.hypot(i - EC[0] - 0.5, j - EC[1] - 0.5);
+    const d = hyp(i - PC[0] - 0.5, j - PC[1] - 0.5), e = hyp(i - EC[0] - 0.5, j - EC[1] - 0.5);
     return d < 2.6 ? '#b59a6a' : e < 3.2 ? '#8a8272' : d < 3.4 && r() < 0.5 ? '#8fa860' : GRASS[(r() * 4) | 0];
   }, S.seed ^ 0x9e3779b9);
 }
 function see() { // recalcule ce que voient unités et bâtiments du joueur
   visible.fill(0);
   const lit = (cx, cy, r) => {
+    const rr = (r + 0.4) * (r + 0.4);
     for (let i = Math.max(0, Math.floor(cx - r)); i <= Math.min(N - 1, Math.ceil(cx + r)); i++)
       for (let j = Math.max(0, Math.floor(cy - r)); j <= Math.min(N - 1, Math.ceil(cy + r)); j++)
-        if (Math.hypot(i - cx, j - cy) <= r + 0.4) { visible[key(i, j)] = 1; explored[key(i, j)] = 1; }
+        { const dx = i - cx, dy = j - cy; if (dx * dx + dy * dy <= rr) { const k = i * N + j; visible[k] = 1; explored[k] = 1; } }
   };
   for (const u of units) lit(u.x, u.y, U[u.type].sight);
   for (const c of carts) lit(c.x, c.y, 2);
@@ -515,7 +531,7 @@ function findPath(sx, sy, gx, gy, soft) { // parcours en largeur ; soft : traver
   return path;
 }
 function step(o, tx, ty, sp) { // avance o vers (tx, ty) ; renvoie true à l'arrivée
-  const dx = tx - o.x, dy = ty - o.y, d = Math.hypot(dx, dy);
+  const dx = tx - o.x, dy = ty - o.y, d = hyp(dx, dy);
   if (d <= sp) { o.x = tx; o.y = ty; return true; }
   o.x += dx / d * sp; o.y += dy / d * sp; o.ph = (o.ph || 0) + sp * 9; o.mv = clock;
   if (Math.abs(dx - dy) > 0.01) o.flip = dx - dy < 0;
@@ -815,7 +831,7 @@ function foundFoe() {
 function addFoeB(type, x, y) { const b = { kind: 'fb', id: S.nid++, type, x, y, hp: B[type].hp * (1 + 0.15 * (S.foe.lvl - 1)) }; b.max = b.hp; S.foe.b.push(b); mark(b, b); return b; }
 function growFoe() {
   if (S.foe.b.length - 1 >= Math.min(8, 3 + S.foe.lvl)) return;
-  const c = freeAround(EC[0], EC[1], 2, 2, 4).filter(([x, y]) => !units.some((u) => Math.hypot(u.x - x, u.y - y) < 2));
+  const c = freeAround(EC[0], EC[1], 2, 2, 4).filter(([x, y]) => !units.some((u) => hyp(u.x - x, u.y - y) < 2));
   if (c.length) { const p = pickOne(c); addFoeB('camp', p[0], p[1]); repath(); }
 }
 const guardCap = () => Math.min(22, 3 + 2 * (S.foe.b.length - 1) + S.foe.lvl);
@@ -891,8 +907,9 @@ function pickTarget(f) { // bâtiment du joueur le plus proche qu'on peut attein
   }
   return best || wall;
 }
+const FC_SIEGE = { x: PC[0] + 0.5, y: PC[1] + 0.5 }, FC_HOME = { x: EC[0] + 0.5, y: EC[1] + 0.5 };
 function actFoe(f, dt) {
-  const d = U[f.type], sp = d.speed * dt, fc = siege ? { x: PC[0] + 0.5, y: PC[1] + 0.5 } : { x: EC[0] + 0.5, y: EC[1] + 0.5 };
+  const d = U[f.type], sp = d.speed * dt, fc = siege ? FC_SIEGE : FC_HOME;
   f.cd -= dt;
   if (f.mode === 'flee') { if (walk(f, EC[0] - 1, EC[1] - 1, 1.6 * sp, true) || dist(f, fc) < 3) f.gone = true; return; }
   let t = nearestOf(units, f, f.mode === 'guard' ? 4.5 : 3.5);
@@ -918,8 +935,7 @@ function actFoe(f, dt) {
   }
 }
 function fight(dt) { // tirs des bâtiments, morts
-  for (const s of shots) s.t += dt;
-  shots = shots.filter((s) => s.t < 0.22);
+  if (shots.length) { for (const s of shots) s.t += dt; shots = shots.filter((s) => s.t < 0.22); }
   const fire = (b, targets, max) => {
     const sh = B[b.type].shoot; if (!sh || (max ? false : !done(b))) return;
     const mul = !max && T('meurtrieres') ? 1.5 : 1;
@@ -929,10 +945,13 @@ function fight(dt) { // tirs des bâtiments, morts
   };
   if (foes.length) for (const b of S.b) fire(b, foes);
   for (const b of S.foe.b) fire(b, units, true);
-  for (const f of foes) if (f.hp <= 0 && !f.gone) S.res.gold += 5;
-  foes = foes.filter((f) => f.hp > 0 && !f.gone);
-  for (const u of units.slice()) if (u.hp <= 0) kill(u);
-  for (const b of S.foe.b.slice()) if (b.hp <= 0) destroyFoeB(b);
+  let dead = false; // on ne recopie les listes que le tour où quelque chose tombe
+  for (const f of foes) { if (f.hp <= 0 && !f.gone) S.res.gold += 5; if (f.hp <= 0 || f.gone) dead = true; }
+  if (dead) foes = foes.filter((f) => f.hp > 0 && !f.gone);
+  dead = false; for (const u of units) if (u.hp <= 0) { dead = true; break; }
+  if (dead) for (const u of units.slice()) if (u.hp <= 0) kill(u);
+  dead = false; for (const b of S.foe.b) if (b.hp <= 0) { dead = true; break; }
+  if (dead) for (const b of S.foe.b.slice()) if (b.hp <= 0) destroyFoeB(b);
 }
 function victory() {
   sfx('win');
@@ -947,10 +966,10 @@ function genWorld() {
   const r = rng(S.seed ^ 0x51ed270b), terr = new Uint8Array(WN * WN), c = HOME[0] + 0.5;
   for (let k = 0; k < 5; k++) {
     let cx, cy, t = 0;
-    do { cx = 3 + r() * (WN - 6); cy = 3 + r() * (WN - 6); } while (Math.hypot(cx - c, cy - c) < 6.5 && ++t < 30);
+    do { cx = 3 + r() * (WN - 6); cy = 3 + r() * (WN - 6); } while (hyp(cx - c, cy - c) < 6.5 && ++t < 30);
     const rad = 1.6 + r() * 1.9;
     for (let i = 0; i < WN; i++) for (let j = 0; j < WN; j++) {
-      const d = Math.hypot(i - cx, j - cy) + (r() - 0.5) * 0.9;
+      const d = hyp(i - cx, j - cy) + (r() - 0.5) * 0.9;
       if (d < rad) terr[wk(i, j)] = 1; else if (d < rad + 1 && !terr[wk(i, j)]) terr[wk(i, j)] = 2;
     }
   }
@@ -958,18 +977,18 @@ function genWorld() {
   for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) terr[wk(fc[0] + i, fc[1] + j)] = 0;
   nodes.push({ kind: 'node', id: 'f', type: 'forteresse', x: fc[0], y: fc[1], size: 2, base: 6 });
   for (let t = 0; t < 600 && nodes.length < 12; t++) {
-    const i = 1 + ((r() * (WN - 2)) | 0), j = 1 + ((r() * (WN - 2)) | 0), d = Math.hypot(i - c, j - c);
-    if (terr[wk(i, j)] || d < 3.4 || nodes.some((n) => Math.hypot(n.x + (n.size - 1) / 2 - i, n.y + (n.size - 1) / 2 - j) < 3.3)) continue;
+    const i = 1 + ((r() * (WN - 2)) | 0), j = 1 + ((r() * (WN - 2)) | 0), d = hyp(i - c, j - c);
+    if (terr[wk(i, j)] || d < 3.4 || nodes.some((n) => hyp(n.x + (n.size - 1) / 2 - i, n.y + (n.size - 1) / 2 - j) < 3.3)) continue;
     nodes.push({ kind: 'node', id: 'c' + nodes.length, type: 'camp', x: i, y: j, size: 1, base: Math.max(1, Math.min(6, Math.round(d / 2.4))) });
   }
   const slots = [];
   for (let t = 0; t < 900 && slots.length < 9; t++) { // emplacements réservés aux royaumes d'autres joueurs
-    const i = 2 + ((r() * (WN - 5)) | 0), j = 2 + ((r() * (WN - 5)) | 0), d = Math.hypot(i + 0.5 - c, j + 0.5 - c);
+    const i = 2 + ((r() * (WN - 5)) | 0), j = 2 + ((r() * (WN - 5)) | 0), d = hyp(i + 0.5 - c, j + 0.5 - c);
     if (d < 4.2 || d > 11 || terr[wk(i, j)] || terr[wk(i + 1, j)] || terr[wk(i, j + 1)] || terr[wk(i + 1, j + 1)]) continue;
-    if (nodes.some((n) => Math.hypot(n.x + (n.size - 1) / 2 - i - 0.5, n.y + (n.size - 1) / 2 - j - 0.5) < 3.4) || slots.some((q) => Math.hypot(q[0] - i, q[1] - j) < 3.4)) continue;
+    if (nodes.some((n) => hyp(n.x + (n.size - 1) / 2 - i - 0.5, n.y + (n.size - 1) / 2 - j - 0.5) < 3.4) || slots.some((q) => hyp(q[0] - i, q[1] - j) < 3.4)) continue;
     slots.push([i, j]);
   }
-  const busy = (i, j) => Math.hypot(i - c, j - c) < 2.2 || slots.some((q) => Math.hypot(q[0] + 0.5 - i, q[1] + 0.5 - j) < 2.2) || nodes.some((n) => Math.hypot(n.x + (n.size - 1) / 2 - i, n.y + (n.size - 1) / 2 - j) < n.size + 0.6);
+  const busy = (i, j) => hyp(i - c, j - c) < 2.2 || slots.some((q) => hyp(q[0] + 0.5 - i, q[1] + 0.5 - j) < 2.2) || nodes.some((n) => hyp(n.x + (n.size - 1) / 2 - i, n.y + (n.size - 1) / 2 - j) < n.size + 0.6);
   const wprops = [], cl = new Map();
   for (let i = 0; i < WN; i++) for (let j = 0; j < WN; j++) {
     const a = r(), b = r(), ck = ((i / 3) | 0) * 64 + ((j / 3) | 0);
@@ -1003,7 +1022,7 @@ function lootOf(n) {
   const L = nodeLvl(n), k = n.type === 'forteresse' ? 4 : 1;
   return { food: 40 * L * k, wood: 40 * L * k, stone: 25 * L * k, gold: 30 * L * k + (k > 1 ? 200 : 0) };
 }
-const travelTime = (n) => Math.round(Math.hypot(nodeC(n).x - HOME[0] - 0.5, nodeC(n).y - HOME[1] - 0.5) * 2.2);
+const travelTime = (n) => Math.round(hyp(nodeC(n).x - HOME[0] - 0.5, nodeC(n).y - HOME[1] - 0.5) * 2.2);
 
 function battle(army, n, hero) { // résolution par tours : renvoie survivants, pertes, victoire
   const g = garrison(n), our = {}, foe = { brigand: g.brigand * EXP.brigand.hp, brute: g.brute * EXP.brute.hp };
@@ -1132,7 +1151,7 @@ function snapNet() { // photo du royaume publiée pour les autres joueurs
 }
 let netT = 0, lastSnap = '', lastSiege = null;
 async function netSync(force) {
-  if (!net || siege || TEST) return;
+  if (!net || siege || TEST || slot !== 'online') return; // seul le royaume en ligne est publié
   const snap = snapNet(), js = JSON.stringify(snap);
   try {
     const d = await api('sync', { id: net.id, token: net.token, name: net.name, power: power(), faction: S.faction, snap, changed: js !== lastSnap, force: !!force });
@@ -1146,22 +1165,29 @@ function applyInbox(list) { // attaques subies pendant l'absence
   for (const a of list) for (const k of RES) { const l = Math.min(Math.floor(S.res[k]), (a.loot && a.loot[k]) || 0); S.res[k] -= l; tot[k] = (tot[k] || 0) + l; }
   $('#report h2').textContent = 'Votre royaume a été attaqué'; $('#report h2').className = 'lose';
   $('#reportBody').innerHTML = '<dl>' + list.map((a) => '<dt>' + esc(a.from) + '</dt><dd>' + (a.stars > 0 ? a.stars + ' étoile' + (a.stars > 1 ? 's' : '') + ' sur 3' : 'assaut repoussé') + '</dd>').join('') +
-    '<dt>Pillé</dt><dd>' + costHTML(tot).replace('Coût', 'Pillé') + '</dd></dl><p class="muted">Un bouclier protège votre royaume pendant une heure après une attaque réussie.</p>';
+    '<dt>Pillé</dt><dd>' + (RES.some((k) => tot[k] > 0) ? costHTML(tot).replace('Coût', 'Pillé') : 'rien') + '</dd></dl><p class="muted">Un bouclier protège votre royaume pendant une heure après une attaque réussie.</p>';
   const d = $('#report'); if (!d.open) { if (d.showModal) d.showModal(); else d.setAttribute('open', ''); }
   sfx('raid'); save();
 }
 async function loadRivals() {
-  if (!net || TEST) return;
+  if (!net || TEST || slot !== 'online') { if (W && W.remote.length) { W.remote = []; setRivals(); } return; }
   try { const d = await api('targets', { id: net.id, token: net.token }); W.remote = d.targets || []; setRivals(); } catch (e) { netNote = e.message; }
 }
 function netBox() {
   const el = $('#netBox'); if (!el) return;
-  el.innerHTML = net
-    ? '<p>Royaume en ligne : <b>' + esc(net.name) + '</b> · ' + (net.trophies || 0) + ' trophées' + (net.shield > Date.now() ? ' · bouclier actif' : '') + '</p><p class="muted">' + esc(netNote || 'Les autres joueurs peuvent attaquer ce royaume en votre absence.') + '</p><div class="row"><button class="btn ghost danger" data-net="leave">Quitter le jeu en ligne</button></div>'
-    : '<p class="muted">En rejoignant, votre royaume devient visible des autres joueurs, qui peuvent l\'attaquer en votre absence et piller une partie de vos réserves. Vous pouvez quitter à tout moment.</p><div class="row"><input id="netName" maxlength="20" placeholder="Nom du royaume" aria-label="Nom du royaume"><button class="btn primary" data-net="join">Rejoindre</button></div>' + (netNote ? '<p class="muted">' + esc(netNote) + '</p>' : '');
+  const note = netNote ? '<p class="muted">' + esc(netNote) + '</p>' : '';
+  el.innerHTML = !net
+    ? '<p class="muted">Rejoindre crée un second royaume, neuf, réservé au jeu en ligne : les autres joueurs peuvent l\'attaquer en votre absence. Votre royaume hors ligne reste à part, il n\'est jamais publié ni attaqué.</p><div class="row"><input id="netName" maxlength="20" placeholder="Nom du royaume" aria-label="Nom du royaume"><button class="btn primary" data-net="join">Rejoindre</button></div>' + note
+    : '<p>' + (slot === 'online' ? 'Vous jouez votre royaume en ligne' : 'Vous jouez votre royaume hors ligne. Royaume en ligne') + ' : <b>' + esc(net.name) + '</b> · ' + (net.trophies || 0) + ' trophées' + (net.shield > Date.now() ? ' · bouclier actif' : '') + '</p>' + note +
+      '<div class="row"><button class="btn primary" data-net="' + (slot === 'online' ? 'local">Jouer hors ligne' : 'online">Jouer en ligne') + '</button><button class="btn ghost danger" data-net="leave">Quitter le jeu en ligne</button></div>';
+  $('#importBtn').disabled = slot === 'online'; // le royaume en ligne ne s'importe pas
+}
+function afterSwitch() { // l'écran repart du royaume qui vient d'être chargé
+  camSaved.home = camSaved.world = null; scene = 'world'; setScene('home'); centerCam(); showQuest(); hudHtml = ''; hud(); refresh(); netBox();
 }
 $('#netBox').addEventListener('click', async (e) => {
   const el = e.target.closest('[data-net]'); if (!el) return;
+  if (siege) return toast('Impossible pendant un assaut');
   el.disabled = true;
   try {
     if (el.dataset.net === 'join') {
@@ -1170,11 +1196,19 @@ $('#netBox').addEventListener('click', async (e) => {
       const d = await api('register', { name });
       net = { id: d.id, token: d.token, name: d.name }; netNote = '';
       try { localStorage.setItem('warlike-roe-net', JSON.stringify(net)); } catch (err) { /* stockage indisponible */ }
+      try { if (store) { store.set(SAVE_KEY + '-online', ''); store.set(BAK_KEY + '-online', ''); } } catch (err) { /* ignore */ } // le royaume en ligne naît neuf
+      switchSlot('online'); afterSwitch();
       await netSync(true); loadRivals();
-    } else {
+      toast('Royaume en ligne créé : il part de zéro');
+    } else if (el.dataset.net === 'leave') {
       await api('leave', { id: net.id, token: net.token });
-      net = null; netNote = 'Vous avez quitté le jeu en ligne.'; W.remote = []; setRivals();
+      net = null; netNote = 'Vous avez quitté le jeu en ligne.';
       try { localStorage.removeItem('warlike-roe-net'); } catch (err) { /* ignore */ }
+      if (slot === 'online') { switchSlot('local'); afterSwitch(); }
+      W.remote = []; setRivals();
+    } else {
+      switchSlot(el.dataset.net); afterSwitch(); lastSnap = '';
+      if (slot === 'online') { await netSync(true); loadRivals(); } else { W.remote = []; setRivals(); }
     }
   } catch (err) { netNote = err.message; }
   netBox();
@@ -1182,7 +1216,7 @@ $('#netBox').addEventListener('click', async (e) => {
 async function launchSiege(m) {
   if (siege) return;
   if (m.rival.bot) return beginSiege(m, botSnap(m.rival.lvl), lootable(botSnap(m.rival.lvl)));
-  if (!net) { toast('Rejoignez le jeu en ligne pour attaquer un joueur · l\'armée rentre'); m.phase = 'back'; m.t = 0; return refresh(); }
+  if (!net || slot !== 'online') { toast('Rejoignez le jeu en ligne pour attaquer un joueur · l\'armée rentre'); m.phase = 'back'; m.t = 0; return refresh(); }
   try { // le serveur ouvre la session : il fige la cible, valide l'armée et fournit la graine du hasard
     const d = await api('assault/start', { id: net.id, token: net.token, target: m.rival.id, army: m.units, hero: !!m.hero, snap: snapNet() });
     beginSiege(m, d.snap, d.loot, d.seed, d.sid, d);
@@ -1254,7 +1288,7 @@ function settle(m, rival, sent, res, official) { // applique un résultat à l'a
   sfx(stars > 0 ? 'win' : 'destroy');
 }
 async function judge(m) { // demande le résultat officiel ; sans lui, ni butin ni effet sur le royaume attaqué
-  if (!net || m.busy) return;
+  if (!net || m.busy || slot !== 'online') return;
   m.busy = true;
   try {
     const r = await api('assault/finish', { id: net.id, token: net.token, sid: m.sid, log: m.log });
@@ -1447,7 +1481,7 @@ cv.addEventListener('pointerdown', (e) => {
     const canBox = scene === 'home' && !placing;
     drag = e.pointerType === 'mouse' ? (e.button === 0 && canBox ? 'box' : 'pan') : (boxMode && canBox ? 'box' : 'pan');
   }
-  if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); moved = 99; drag = 'pan'; box = null; }
+  if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = hyp(a.x - b.x, a.y - b.y); moved = 99; drag = 'pan'; box = null; }
 });
 cv.addEventListener('pointermove', (e) => {
   const p = ptrs.get(e.pointerId); if (!p) return;
@@ -1461,7 +1495,7 @@ cv.addEventListener('pointermove', (e) => {
     p.x = e.clientX; p.y = e.clientY;
   } else if (ptrs.size === 2) {
     p.x = e.clientX; p.y = e.clientY;
-    const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+    const [a, b] = [...ptrs.values()], d = hyp(a.x - b.x, a.y - b.y);
     if (pinch > 0 && d > 0) zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, d / pinch);
     cam.x -= dx / 2 / cam.z; cam.y -= dy / 2 / cam.z; clampCam();
     pinch = d;
@@ -1550,7 +1584,7 @@ function tap(px, py, mouse) {
   if (scene === 'world') {
     let hit = null, bd = 1e9;
     for (const n of W.nodes.concat(W.rivals)) {
-      const c = nodeC(n), [wx, wy] = tw(c.x, c.y), d = Math.hypot(t.wx - wx, (t.wy - wy + 30 * n.size) * 1.4);
+      const c = nodeC(n), [wx, wy] = tw(c.x, c.y), d = hyp(t.wx - wx, (t.wy - wy + 30 * n.size) * 1.4);
       if (d < 80 * n.size && d < bd) { bd = d; hit = n; }
     }
     const [hx, hy] = tw(HOME[0] + 0.5, HOME[1] + 0.5);
@@ -1924,6 +1958,7 @@ $('#importBtn').addEventListener('click', () => $('#importFile').click());
 $('#importFile').addEventListener('change', async (e) => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   if (siege) return toast('Impossible pendant un assaut');
+  if (slot === 'online') return toast('Le royaume en ligne ne s\'importe pas : passez d\'abord au royaume hors ligne');
   const okI = f.size < 2e6 && importSave(await f.text());
   if (okI) { camSaved.home = camSaved.world = null; scene = 'world'; setScene('home'); centerCam(); showQuest(); refresh(); hudHtml = ''; hud(); menu.close(); }
   toast(okI ? 'Sauvegarde importée' : 'Ce fichier n\'est pas une sauvegarde lisible : rien n\'a changé');
@@ -1951,15 +1986,19 @@ function init(state) { // installe une partie (neuve ou chargée)
   if (S.foe.b.length) for (let i = 0; i < guardCap(); i++) { const p = pickOne(freeAround(EC[0], EC[1], 2, 1, 4)) || nearFree(EC[0] + 2, EC[1] + 2); addFoe(i % 4 === 3 ? 'brute' : 'brigand', p[0], p[1], 'guard'); }
   syncCarts(); syncHero(); see();
 }
+const turnU = [], turnF = [];
 function simulate(dt) {
   if (siege) { if (siege.over || siege.tick >= SIEGE_TICKS || !units.length) { endSiege(); return; } siege.tick++; siege.left = (SIEGE_TICKS - siege.tick) * STEP; }
   tick(dt);
-  for (const u of units.slice()) actUnit(u, dt);
+  // copies de travail réutilisées d'un tour à l'autre (même ordre de parcours qu'une copie neuve, sans rien allouer)
+  let n = units.length; for (let i = 0; i < n; i++) turnU[i] = units[i];
+  for (let i = 0; i < n; i++) actUnit(turnU[i], dt);
   for (const c of carts) actCart(c, dt);
   tickFoe(dt);
-  for (const f of foes.slice()) actFoe(f, dt);
+  n = foes.length; for (let i = 0; i < n; i++) turnF[i] = foes[i];
+  for (let i = 0; i < n; i++) actFoe(turnF[i], dt);
   fight(dt); tradeTick(dt);
-  for (const p of pings) p.t += dt; pings = pings.filter((p) => p.t < 0.6);
+  if (pings.length) { for (const p of pings) p.t += dt; pings = pings.filter((p) => p.t < 0.6); }
   fogT += dt; if (fogT > 0.25) { fogT = 0; see(); }
 }
 function centerCam() {
@@ -2012,7 +2051,7 @@ async function start() {
     B, U, N, PC, EC, NODE, TECH, T, hpOf, atkOf, bmax, sndCount, SND, lineTiles, startPlacing, setGhost, confirmPlacing, findPath, isMuted: () => muted, key, cam, toTile, toScreen, select, setScene, startRaid, spawnTrader, doTrade, sendMarch, draw, stored, tap, order, selectBox,
     spawn, spread, addFoe, placeBuilding, orderGather, orderFarm, orderMove, orderAttack, orderBuild, see, age, popUsed, popCap, armyCount, snapshot,
     issue, applyCmd, replaySiege, settle, judge, RES, UNITS, STEP, SIEGE_TICKS, LOG_MAX,
-    setStore: (st) => { store = st; bakT = 0; saveWarned = false; }, save, boot, bootNote: () => bootNote, parseSave, importSave, beginSiege, lastSiege: () => lastSiege, power, keys: { SAVE_KEY, BAK_KEY, BROKEN_KEY },
+    setStore: (st) => { store = st; bakT = 0; saveWarned = false; if (!st) slot = 'local'; }, switchSlot, slot: () => slot, save, boot, bootNote: () => bootNote, parseSave, importSave, beginSiege, lastSiege: () => lastSiege, power, keys: { SAVE_KEY, BAK_KEY, BROKEN_KEY },
     pick: (p) => { pick = p; }, rivals: () => W.rivals, siege: () => siege, launchSiege, endSiege, botSnap, snapNet, applyInbox, scene: () => scene,
     clear(x0, y0, x1, y1) { for (const p of props.slice()) if (p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1) { occ.delete(key(p.x, p.y)); props.splice(props.indexOf(p), 1); } explored.fill(1); repath(); }, setSel: (l) => { sel = null; selU = l; refresh(); },
     sim(sec, each) { const st = siege ? STEP : 0.1; for (let n = Math.round(sec / st); n > 0; n--) { simulate(st); if (each && each() === false) return; } },

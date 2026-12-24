@@ -6,7 +6,7 @@
  * Pas de compte : un identifiant et un jeton tirés au hasard, gardés dans le navigateur du joueur.
  * Le plan gratuit de KV limite les écritures (1 000 par jour) : une fiche n'est réécrite que si elle a changé, au plus toutes les 5 minutes.
  */
-import { makeEngine } from '../../server/engine.js';
+import { makeEngine } from '../../server/roe-sim.js';
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 const RES = ['food', 'wood', 'stone', 'gold'];
