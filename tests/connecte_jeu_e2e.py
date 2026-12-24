@@ -20,11 +20,11 @@ async def assaut(pg, rival_js):  # marche jusqu'au rival, ouvre l'assaut, donne 
     await pg.evaluate("__roe.launchSiege(window.__m)")
     try: await pg.wait_for_function('!!window.__roe.siege()', timeout=20000)
     except Exception: return {'phase': pret_, 'erreur': await pg.evaluate("document.querySelector('#toast') ? document.querySelector('#toast').textContent : ''")}
-    await pg.evaluate("(() => { const R = __roe, dj = R.S().foe.b.find((b) => b.type === 'donjon'); R.issue({ k: 'a', u: R.units().map((u) => u.id), b: dj.id }); R.sim(200, () => !!R.siege()); })()")
+    jeu = await pg.evaluate("(() => { const R = __roe, dj = R.S().foe.b.find((b) => b.type === 'donjon'), t0 = R.siege().tick, ok = R.issue({ k: 'a', u: R.units().map((u) => u.id), b: dj.id }); R.sim(200, () => !!R.siege()); const l = R.lastSiege(); return { tour_ordre: t0, ordre_accepte: ok, local: l && { stars: l.stars, frac: l.frac, ticks: l.ticks } }; })()")
     await pg.wait_for_function("!window.__roe.siege() && window.__m.phase !== 'judge'", timeout=40000)
     res = await pg.evaluate("(() => { const d = document.querySelector('#report'); const t = d.textContent; if (d.open) d.close(); return t; })()")
     await pg.evaluate("__roe.sim(400, () => __roe.S().w.marches.includes(window.__m))")  # l'armée rentre
-    return {'rapport': res}
+    return {'rapport': res, 'jeu': jeu}
 
 async def main():
     async with async_playwright() as p:
@@ -32,7 +32,9 @@ async def main():
         erreurs = []
         async def page():
             ctx = await nav.new_context(); pg = await ctx.new_page(); pg.on('pageerror', lambda e: erreurs.append(str(e))); return ctx, pg
-        ca, a = await page(); await pret(a); await inscrire(a, ATT)
+        ca, a = await page()
+        if os.environ.get('LENT'): cdp = await ca.new_cdp_session(a); await cdp.send('Emulation.setCPUThrottlingRate', {'rate': int(os.environ['LENT'])})  # machine lente simulée
+        await pret(a); await inscrire(a, ATT)
         cd, d = await page(); await pret(d); await inscrire(d, DEF)
         ida, idd = await L(a, 'L.moi.id'), await L(d, 'L.moi.id')
         await a.evaluate("(() => { const s = __roe.S(); s.raid.t = 1e9; s.trade.t = 1e9; })()"); await d.evaluate("(() => { const s = __roe.S(); s.raid.t = 1e9; s.trade.t = 1e9; })()")
@@ -90,7 +92,7 @@ async def main():
         avant = await L(a, OFF)
         r = await assaut(a, "R.rivals().find((x) => x.bot)")
         await a.wait_for_timeout(500); await relire(a); o, e = await L(a, OFF), await L(a, ECRAN)
-        verifie('assaut ouvert et jugé par le serveur, rapport « vérifié »', 'rapport' in r and 'vérifié' in r.get('rapport', ''), r)
+        verifie('assaut ouvert et jugé par le serveur, rapport « vérifié », assaut réussi comme à l\'écran', 'rapport' in r and 'vérifié' in r.get('rapport', '') and 'Assaut réussi' in r['rapport'] and r['jeu']['local']['stars'] >= 1, r)
         verifie('butin d\'entraînement crédité par le serveur, sans trophée ; survivants rendus ; écran identique', not o['assaut'] and o['trophees'] == 0 and o['res']['gold'] >= avant['res']['gold'] and e['u']['lancier'] == o['u']['lancier'] and abs(e['res']['gold'] - o['res']['gold']) <= 1, [avant, o, e])
 
         print('Assaut entre deux joueurs')
