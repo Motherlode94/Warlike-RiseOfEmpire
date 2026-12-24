@@ -5,6 +5,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { makeEngine } from '../../server/roe-sim.js';
 import { corpusCases } from '../../server/corpus.mjs';
 import GOLD_TEXT from '../../tests/golden-sieges.json';
+import { royaumeNeuf, avancer, appliquer } from './economie.mjs';
 
 const RES = ['food', 'wood', 'stone', 'gold'];
 const LOCK = 900e3, SHIELD = 3600e3, RETRY = 1800e3; // session et verrou 15 min, bouclier 1 h, même cible 30 min
@@ -30,6 +31,8 @@ function cleanLog(log) { // journal d'ordres : forme stricte, borné
   return res;
 }
 
+class Refus extends Error { constructor(i, m) { super(m); this.i = i; this.refus = m; } }
+
 export class Monde extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -37,6 +40,11 @@ export class Monde extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS royaume (id TEXT PRIMARY KEY, snap TEXT NOT NULL, age INTEGER NOT NULL, bouclier INTEGER NOT NULL DEFAULT 0, trophees INTEGER NOT NULL DEFAULT 0, verrou_sid TEXT, verrou_fin INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS session (sid TEXT PRIMARY KEY, attaquant TEXT NOT NULL, cible TEXT NOT NULL, donnees TEXT NOT NULL, debut INTEGER NOT NULL, resultat TEXT);
       CREATE INDEX IF NOT EXISTS session_paire ON session (attaquant, cible, debut);
+      CREATE TABLE IF NOT EXISTS officiel (id TEXT PRIMARY KEY, etat TEXT NOT NULL, version INTEGER NOT NULL, maj INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS eco (n INTEGER PRIMARY KEY AUTOINCREMENT, royaume TEXT NOT NULL, quand INTEGER NOT NULL, version INTEGER NOT NULL, appareil TEXT, op TEXT NOT NULL, delta TEXT NOT NULL, solde TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS eco_royaume ON eco (royaume, n);
+      CREATE TABLE IF NOT EXISTS joueur (id TEXT PRIMARY KEY, nom TEXT NOT NULL, jeton_sha TEXT NOT NULL, fiche TEXT NOT NULL, empreinte TEXT NOT NULL, origine TEXT NOT NULL, migre_le INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS meta (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS livre (sid TEXT PRIMARY KEY, cible TEXT NOT NULL, attaquant TEXT NOT NULL, etoiles INTEGER NOT NULL, butin TEXT NOT NULL, quand INTEGER NOT NULL);`);
   }
   one(q, ...a) { return this.sql.exec(q, ...a).toArray()[0] || null; }
@@ -46,8 +54,14 @@ export class Monde extends DurableObject {
   async fetch(req) {
     let b; try { b = await req.json(); } catch (e) { return out({ error: 'requête illisible' }, 400); }
     const op = new URL(req.url).pathname.replace(/^\/diag\//, ''), now = Number.isFinite(b.now) ? b.now : Date.now();
-    if (op === 'ping') return out({ ok: true, phase: 'experimental', royaumes: this.one('SELECT COUNT(*) n FROM royaume').n, sessions: this.one('SELECT COUNT(*) n FROM session').n, livre: this.one('SELECT COUNT(*) n FROM livre').n });
-    if (op === 'vider') { this.sql.exec('DELETE FROM livre; DELETE FROM session; DELETE FROM royaume;'); return out({ ok: true }); }
+    if (op === 'ping') return out({ ok: true, phase: 'experimental', royaumes: this.one('SELECT COUNT(*) n FROM royaume').n, officiels: this.one('SELECT COUNT(*) n FROM officiel').n, eco: this.one('SELECT COUNT(*) n FROM eco').n, sessions: this.one('SELECT COUNT(*) n FROM session').n, livre: this.one('SELECT COUNT(*) n FROM livre').n });
+    if (op === 'vider') { this.sql.exec('DELETE FROM livre; DELETE FROM session; DELETE FROM royaume; DELETE FROM officiel; DELETE FROM eco;'); return out({ ok: true }); }
+    if (op === 'marque') { // repère laissé par une certification, relu par la suivante : prouve que le stockage a survécu à un redéploiement
+      if (b.poser) { this.sql.exec('INSERT INTO meta (cle, valeur) VALUES (?, ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur', 'marque', JSON.stringify(b.poser).slice(0, 2000)); return out({ ok: true }); }
+      const m = this.one('SELECT valeur FROM meta WHERE cle = ?', 'marque'); return out({ marque: m ? JSON.parse(m.valeur) : null });
+    }
+    if (op.startsWith('migration/')) return this.migration(op.slice(10), b, now);
+    if (op.startsWith('eco/')) { try { return await this.economie(op.slice(4), b, now); } catch (e) { if (e instanceof Refus) return out({ error: 'commande ' + (e.i + 1) + ' refusée : ' + e.refus, commande: e.i }, 400); throw e; } }
     if (op === 'peupler') { // crée des royaumes d'essai tenus par le moteur
       const R = await getEngine(), n = int(b.n, 1, 120), lvl = int(b.niveau || 2, 1, 4), pre = typeof b.prefixe === 'string' && /^[a-z0-9]{1,12}$/.test(b.prefixe) ? b.prefixe : 'r';
       this.tx(() => { for (let i = 0; i < n; i++) { const s = R.botSnap(lvl); delete s.soft; s.res = { food: 4000, wood: 4000, stone: 4000, gold: 4000 }; s.age = 3;
@@ -68,6 +82,84 @@ export class Monde extends DurableObject {
     if (op === 'abandonner') return this.abandonner(b);
     if (op === 'conclure') return this.conclure(b, now);
     return out({ error: 'route inconnue' }, 404);
+  }
+
+  // ---- migration KV -> SQLite (préparation). La lecture du KV ne modifie rien ; l'écriture exige la variable MIGRATION = "autorisee",
+  // absente de la configuration : tant qu'elle n'est pas posée dans Cloudflare, « executer » est refusé.
+  async lireKV() {
+    const KV = this.env.KV; if (!KV) return null;
+    const fiches = []; let cursor;
+    do { const l = await KV.list({ prefix: 'p:', cursor }); for (const k of l.keys) fiches.push({ cle: k.name, texte: await KV.get(k.name) }); cursor = l.list_complete ? undefined : l.cursor; } while (cursor);
+    return { fiches, index: await KV.get('index') };
+  }
+  async migration(op, b, now) {
+    if (op === 'annuler') { const n = this.one("SELECT COUNT(*) n FROM joueur WHERE origine = 'kv'").n; this.sql.exec("DELETE FROM joueur WHERE origine = 'kv'"); return out({ ok: true, retires: n }); } // retour arrière : le KV n'a jamais été touché
+    const kv = await this.lireKV();
+    if (!kv) return out({ error: 'aucun espace KV lié à ce Worker' }, 503);
+    if (op === 'sauvegarde') return out({ quand: now, fiches: kv.fiches, index: kv.index }); // copie intégrale, jetons compris : à garder hors du dépôt
+    const sha = async (t) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))).map((x) => x.toString(16).padStart(2, '0')).join('');
+    const bons = [], rejets = [];
+    for (const f of kv.fiches) { // contrôle d'intégrité de chaque fiche, sans rien écrire
+      let p = null; try { p = JSON.parse(f.texte); } catch (e) { /* illisible */ }
+      const pb = !p ? 'fiche illisible' : f.cle !== 'p:' + p.id || !/^[a-z0-9]{8,16}$/.test(p.id || '') ? 'identifiant incohérent' : typeof p.token !== 'string' || p.token.length < 16 ? 'jeton absent' : typeof p.name !== 'string' || !p.name ? 'nom absent'
+        : p.snap && (!Array.isArray(p.snap.b) || !p.snap.b.some((x) => x[0] === 'donjon') || !p.snap.res) ? 'royaume incohérent' : null;
+      if (pb) rejets.push({ cle: f.cle, motif: pb }); else bons.push({ p, empreinte: await sha(f.texte), jeton: await sha(p.token) });
+    }
+    const bilan = { fiches: kv.fiches.length, valides: bons.length, rejets, avec_royaume: bons.filter((x) => x.p.snap).length, index: kv.index ? JSON.parse(kv.index).length : 0, deja_migres: this.one("SELECT COUNT(*) n FROM joueur WHERE origine = 'kv'").n };
+    if (op === 'simuler') return out({ simulation: true, ecritures: 0, ...bilan });
+    if (op === 'verifier') { // après migration : chaque fiche du KV doit se retrouver à l'identique
+      let ok = 0; for (const x of bons) { const r = this.one('SELECT empreinte FROM joueur WHERE id = ?', x.p.id); if (r && r.empreinte === x.empreinte) ok++; }
+      return out({ ...bilan, identiques: ok, complet: ok === bons.length && bilan.deja_migres === bons.length });
+    }
+    if (op === 'executer') {
+      if (this.env.MIGRATION !== 'autorisee') return out({ error: 'migration interdite : elle attend une autorisation explicite (variable MIGRATION absente)', ...bilan }, 403);
+      this.tx(() => { for (const x of bons) this.sql.exec("INSERT INTO joueur (id, nom, jeton_sha, fiche, empreinte, origine, migre_le) VALUES (?, ?, ?, ?, ?, 'kv', ?) ON CONFLICT(id) DO UPDATE SET nom = excluded.nom, jeton_sha = excluded.jeton_sha, fiche = excluded.fiche, empreinte = excluded.empreinte, migre_le = excluded.migre_le",
+        x.p.id, x.p.name, x.jeton, JSON.stringify({ ...x.p, token: undefined }), x.empreinte, now); });
+      return out({ ok: true, ecrits: bons.length, ...bilan });
+    }
+    return out({ error: 'route inconnue' }, 404);
+  }
+
+  // ---- économie autoritaire : état officiel du royaume, commandes validées, grand livre
+  async economie(op, b, now) {
+    if (!isId(b.id)) return out({ error: 'identifiant invalide' }, 400);
+    const R = await getEngine();
+    return this.tx(() => {
+      let row = this.one('SELECT * FROM officiel WHERE id = ?', b.id);
+      if (op === 'creer') {
+        if (row) return out({ error: 'ce royaume existe déjà' }, 409);
+        const s = royaumeNeuf(R, now);
+        this.sql.exec('INSERT INTO officiel (id, etat, version, maj) VALUES (?, ?, 1, ?)', b.id, JSON.stringify(s), now);
+        this.ecrire(b.id, now, 1, b.appareil, { op: 'creation', delta: { ...s.res } }, s);
+        return out({ etat: s });
+      }
+      if (!row) return out({ error: 'royaume inconnu' }, 404);
+      const s = JSON.parse(row.etat);
+      if (op === 'livre') return out({ lignes: this.sql.exec('SELECT n, quand, version, appareil, op, delta, solde FROM eco WHERE royaume = ? ORDER BY n DESC LIMIT ?', b.id, int(b.n || 50, 1, 200)).toArray().map((l) => ({ ...l, delta: JSON.parse(l.delta), solde: JSON.parse(l.solde) })) });
+      const muris = avancer(R, s, now); // l'horloge du serveur fait mûrir formations, recherches et âge, même navigateur fermé
+      if (op === 'etat') { if (muris.length) this.enregistrer(b.id, s, now, b.appareil, muris); return out({ etat: s }); }
+      if (op === 'commandes') {
+        // b.v : version que l'appareil croit courante. Si un autre appareil a écrit entre-temps, tout le lot est refusé
+        // et l'état officiel est renvoyé : le serveur tranche, l'appareil en retard se recale. Un lot rejoué tombe dans le même cas.
+        if (!Number.isInteger(b.v) || b.v !== s.v) { if (muris.length) this.enregistrer(b.id, s, now, b.appareil, muris); return out({ error: 'état dépassé : un autre appareil a joué, ou ce lot a déjà été pris en compte', etat: s }, 409); }
+        if (!Array.isArray(b.cmds) || !b.cmds.length || b.cmds.length > 60) return out({ error: 'lot de commandes illisible' }, 400);
+        const effets = muris.slice();
+        for (let i = 0; i < b.cmds.length; i++) { // tout ou rien : au premier refus, la transaction entière est abandonnée
+          const e = appliquer(R, s, b.cmds[i], now);
+          if (e.refus) throw new Refus(i, e.refus);
+          effets.push(e);
+        }
+        this.enregistrer(b.id, s, now, b.appareil, effets);
+        return out({ etat: s, effets: effets.map((e) => ({ op: e.op, delta: e.delta || {} })) });
+      }
+      return out({ error: 'route inconnue' }, 404);
+    });
+  }
+  ecrire(id, now, v, appareil, e, s) { this.sql.exec('INSERT INTO eco (royaume, quand, version, appareil, op, delta, solde) VALUES (?, ?, ?, ?, ?, ?, ?)', id, now, v, typeof appareil === 'string' ? appareil.slice(0, 24) : null, e.op, JSON.stringify(e.delta || {}), JSON.stringify(s.res)); }
+  enregistrer(id, s, now, appareil, effets) { // nouvelle version de l'état officiel et lignes du grand livre, dans la transaction en cours
+    s.v++;
+    this.sql.exec('UPDATE officiel SET etat = ?, version = ?, maj = ? WHERE id = ?', JSON.stringify(s), s.v, now, id);
+    for (const e of effets) this.ecrire(id, now, s.v, appareil, e, s);
   }
 
   async ouvrir(b, now) { // le serveur fige la cible, valide l'armée, tire la graine et pose le verrou, en une seule transaction

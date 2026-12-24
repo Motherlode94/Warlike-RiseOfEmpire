@@ -29,7 +29,7 @@ $('run').onclick = async () => {
   busy(true); $('copy').disabled = true; out.textContent = 'Certification en cours…\n';
   try {
     const m = await import('/diag/certif.js');
-    const rep = await m.certifier(call, (t) => { out.textContent += t + '\n'; });
+    const rep = await m.certifier(call, (t) => { out.textContent += t + '\n'; }, { attendu: { royaumes: 232, sessions: 106, livre: 103 } }); // repère du premier passage, du 24 décembre 2026
     report = m.texte(rep); out.textContent = report; $('copy').disabled = false;
   } catch (e) { out.textContent += '\nErreur : ' + e.message; }
   busy(false);

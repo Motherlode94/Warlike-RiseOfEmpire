@@ -2063,7 +2063,12 @@ async function start() {
     explored: () => explored, visible: () => visible, sel: () => ({ sel, selU }),
     B, U, N, PC, EC, NODE, TECH, T, hpOf, atkOf, bmax, sndCount, SND, lineTiles, startPlacing, setGhost, confirmPlacing, findPath, isMuted: () => muted, key, cam, toTile, toScreen, select, setScene, startRaid, spawnTrader, doTrade, sendMarch, draw, stored, tap, order, selectBox,
     spawn, spread, addFoe, placeBuilding, orderGather, orderFarm, orderMove, orderAttack, orderBuild, see, age, popUsed, popCap, armyCount, snapshot,
-    issue, applyCmd, replaySiege, settle, judge, RES, UNITS, STEP, SIEGE_TICKS, LOG_MAX,
+    issue, applyCmd, replaySiege, settle, judge, AGE_COST, AGE_TIME, BUILD_ORDER,
+    ecoRates(list) { // cadences maximales de l'économie pour un jeu de recherches donné : sert au serveur à borner les récoltes
+      const keep = S.tech; S.tech = {}; for (const k of list || []) if (TECH[k]) S.tech[k] = 1;
+      const r = { carry: carryCap(), food: 1 / gatherTime('food'), wood: 1 / gatherTime('wood'), stone: 1 / gatherTime('stone'), gold: 1 / gatherTime('gold'), farm: farmRate() };
+      S.tech = keep; return r;
+    }, RES, UNITS, STEP, SIEGE_TICKS, LOG_MAX,
     setStore: (st) => { store = st; bakT = 0; saveWarned = false; if (!st) slot = 'local'; }, switchSlot, slot: () => slot, save, boot, bootNote: () => bootNote, parseSave, importSave, beginSiege, lastSiege: () => lastSiege, power, keys: { SAVE_KEY, BAK_KEY, BROKEN_KEY },
     pick: (p) => { pick = p; }, rivals: () => W.rivals, siege: () => siege, launchSiege, endSiege, botSnap, snapNet, applyInbox, scene: () => scene,
     clear(x0, y0, x1, y1) { for (const p of props.slice()) if (p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1) { occ.delete(key(p.x, p.y)); props.splice(props.indexOf(p), 1); } explored.fill(1); repath(); }, setSel: (l) => { sel = null; selU = l; refresh(); },

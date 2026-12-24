@@ -26,3 +26,9 @@ enabled = true # journaux d'exécution : c'est là que se lit le temps de calcul
 type = "Text"
 globs = ["**/*.html", "**/certif.js", "**/*.json"]
 fallthrough = true
+
+# Espace KV du service actuel, lié pour préparer la migration. Le Worker ne fait qu'y lire.
+# L'écriture vers SQLite exige une variable MIGRATION = "autorisee" posée dans Cloudflare : elle est volontairement absente ici.
+[[kv_namespaces]]
+binding = "KV"
+id = "8e647e6395a14cafb3918cbad950476f"
