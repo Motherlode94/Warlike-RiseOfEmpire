@@ -274,6 +274,49 @@ const tests = [
     btn.click(); ok(R.isMuted() === !was && /coupé|activé/.test(btn.textContent), 'le bouton Son ne bascule pas');
     btn.click(); ok(R.isMuted() === was, 'le bouton Son ne revient pas à l\'état initial');
   }],
+  ['Autres joueurs : assaut d\'un royaume d\'entraînement, puis retour au royaume intact', () => {
+    rich(); R.place('maison', true); R.place('caserne', true);
+    army(12, 'lancier', 12, 13); army(5, 'archer', 13, 15);
+    const home = JSON.stringify(S().b.map((b) => [b.type, b.x, b.y])), gold = S().res.gold, foeB = S().foe.b.length, seed = S().seed;
+    const r = R.rivals()[0];
+    ok(r && r.bot && R.rivals().length === 3, 'trois royaumes d\'entraînement attendus sur la carte du monde');
+    R.setScene('world'); R.select(r);
+    ok(/Envoyer/.test(document.querySelector('#panel').textContent), 'le panneau du royaume rival ne propose pas d\'envoyer l\'armée');
+    R.pick({ lancier: 12, archer: 5, catapulte: 0, hero: false });
+    R.sendMarch(r);
+    const m = S().w.marches[0];
+    R.sim(120, () => m.phase !== 'ready');
+    ok(m.phase === 'ready' && R.armyCount('lancier') === 0, 'l\'armée devrait attendre devant le royaume rival');
+    R.launchSiege(m);
+    ok(R.siege() && S().b[0].type === 'bivouac' && S().seed !== seed, 'l\'assaut n\'a pas chargé le royaume de la cible');
+    const dj = S().foe.b.find((b) => b.type === 'donjon');
+    ok(dj && S().foe.b.length >= 4 && R.foes().length === 2 && R.armyCount('lancier') === 12, 'bâtiments, garnison ou armée absents de l\'assaut');
+    R.snapshot(); // une sauvegarde pendant l'assaut ne doit pas écraser le royaume (save() est neutralisé)
+    R.orderAttack(R.units(), dj);
+    R.sim(200, () => !!R.siege());
+    closeReport();
+    ok(!R.siege(), 'l\'assaut ne s\'est pas terminé');
+    ok(S().seed === seed && JSON.stringify(S().b.map((b) => [b.type, b.x, b.y])) === home && S().foe.b.length === foeB, 'le royaume n\'est pas revenu à l\'identique');
+    ok(m.phase === 'back' && m.loot && (m.loot.gold === 200 || m.loot.gold === 300), 'butin attendu : 200 ou 300 or pour un donjon abattu (reçu ' + JSON.stringify(m.loot) + ')');
+    R.sim(120, () => S().w.marches.length > 0);
+    ok(S().res.gold >= gold + 200 && R.armyCount('lancier') > 0, 'butin ou survivants non rentrés');
+  }],
+  ['Autres joueurs : la retraite et une attaque subie pendant l\'absence', () => {
+    rich(); army(4, 'lancier', 12, 13);
+    R.pick({ lancier: 4, archer: 0, catapulte: 0, hero: false }); R.sendMarch(R.rivals()[1]);
+    const m = S().w.marches[0];
+    R.sim(120, () => m.phase !== 'ready');
+    R.launchSiege(m); R.sim(3);
+    document.getElementById('retreatBtn').click(); closeReport();
+    ok(!R.siege() && S().b[0].type === 'donjon' && m.phase === 'back' && !m.loot, 'la retraite ne ramène pas l\'armée sans butin');
+    const food = S().res.food;
+    R.applyInbox([{ from: '<b>Pillard</b>', at: Date.now(), stars: 2, loot: { food: 400, wood: 0, stone: 0, gold: 99999 } }]);
+    ok(S().res.food === food - 400 && S().res.gold === 0, 'le pillage subi n\'est pas appliqué ou dépasse les réserves');
+    ok(document.querySelector('#reportBody dt').innerHTML === '&lt;b&gt;Pillard&lt;/b&gt;', 'le nom d\'un autre joueur est injecté sans échappement');
+    closeReport();
+    const sn = R.snapNet();
+    ok(sn.b.some((b) => b[0] === 'donjon') && sn.res.food === Math.floor(S().res.food) && !('token' in sn), 'photo du royaume incomplète');
+  }],
   ['Sauvegarde : unités, ordres, carte explorée et base ennemie sont conservés', () => {
     const v = vil()[0], p = near(trees(), v);
     R.orderGather(v, p); R.spawn('lancier', 12, 12);

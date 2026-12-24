@@ -4,7 +4,7 @@ Jeu de stratégie / gestion médiéval en vue 3/4 isométrique, **jouable unique
 
 Aucune dépendance, aucun build : HTML + Canvas 2D + JavaScript.
 
-État : **prototype 0.6**.
+État : **prototype 0.7**.
 
 ## Lancer
 
@@ -75,3 +75,11 @@ tools/gen_assets.py   générateur des sprites isométriques
 - Projection 2:1, tuile de 128 × 64 px, contour 3 px, aplats sans dégradé.
 - La couleur de faction `#c8452f` est remplacée à la volée par le jeu.
 - Bâtiments, véhicules et props sont générés par `python3 tools/gen_assets.py` ; les personnages et les deux ennemis sont dessinés à la main.
+
+## Autres joueurs (attaques en différé)
+
+Sur la carte du monde, des royaumes rivaux apparaissent : trois royaumes d'entraînement tenus par l'ordinateur (toujours présents, sans connexion), puis les royaumes d'autres joueurs une fois le jeu en ligne rejoint depuis le menu (« En ligne », nom du royaume, « Rejoindre »).
+
+On envoie une armée, puis on lance l'assaut à son arrivée : le royaume de la cible se charge avec ses bâtiments, ses murs, ses tours et sa garnison. L'assaut dure 3 minutes au plus. Donjon abattu : 2 étoiles (3 si 60 % du royaume est détruit) ; sinon 1 étoile à partir de 40 %. Le butin vaut un tiers par étoile de ce qui est pillable (un quart des réserves de la cible, plafonné selon son âge). Le joueur attaqué découvre le pillage à son retour et reçoit un bouclier d'une heure.
+
+Le service en ligne est une fonction Cloudflare Pages (`functions/api/[[route]].js`) qui range les royaumes dans un espace KV (liaison `KV` de `wrangler.toml`). Ses contrôles : `node tests/api.test.mjs`.

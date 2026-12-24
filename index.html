@@ -27,7 +27,7 @@
     <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
   </button>
 </header>
-<div id="acts"><button id="idleBtn" class="chip act" hidden></button><button id="traderBtn" class="chip act" hidden></button></div>
+<div id="acts"><button id="idleBtn" class="chip act" hidden></button><button id="traderBtn" class="chip act" hidden></button><button id="siegeBtn" class="chip act" hidden>Assaut prêt</button><button id="retreatBtn" class="chip act danger" hidden>Sonner la retraite</button></div>
 <div id="quest" hidden></div>
 </div>
 
@@ -45,11 +45,13 @@
 
 <dialog id="menu">
   <h2>Warlike – Rise of Empire</h2>
-  <p class="muted">Prototype 0.6 · sauvegarde automatique dans ce navigateur</p>
+  <p class="muted">Prototype 0.7 · sauvegarde automatique dans ce navigateur</p>
   <h3>Couleur de faction</h3>
   <div id="factions"></div>
   <h3>Son</h3>
   <div class="row"><button id="soundBtn" class="btn ghost">Son : activé</button></div>
+  <h3>En ligne</h3>
+  <div id="netBox"></div>
   <h3>Partie</h3>
   <div class="row">
     <button id="resetBtn" class="btn ghost">Nouvelle partie</button>

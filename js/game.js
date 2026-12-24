@@ -1,4 +1,4 @@
-/* Warlike – Rise of Empire · prototype 0.6
+/* Warlike – Rise of Empire · prototype 0.7
  * Stratégie temps réel isométrique pour navigateur, sur PC et sur Android. Rien à installer.
  * Aucune dépendance, aucun build : HTML + canvas 2D + JavaScript. Les sprites viennent de assets/ (tools/gen_assets.py).
  * Principes repris des jeux de stratégie classiques : unités sélectionnées et commandées directement, villageois qui
@@ -38,6 +38,7 @@ const B = {
   palissade:  { name: 'Palissade', size: 1, cost: { wood: 8 }, time: 4, hp: 350, hit: 50, sight: 2, age: 1, wall: 1 },
   mur:        { name: 'Mur de pierre', size: 1, cost: { stone: 12 }, time: 6, hp: 1400, hit: 60, sight: 2, age: 2, wall: 1 },
   porte:      { name: 'Porte', size: 1, cost: { stone: 40, wood: 20 }, time: 10, hp: 1200, hit: 70, sight: 3, age: 2, wall: 1, gate: 1 },
+  bivouac:    { name: 'Camp de siège', size: 1, hp: 99999, hit: 60, sight: 6 },
   forteresse: { name: 'Forteresse ennemie', size: 2, hp: 2600, hit: 190, shoot: [5, 8] },
   camp:       { name: 'Camp ennemi', size: 1, hp: 700, hit: 80 },
 };
@@ -88,6 +89,8 @@ const QUESTS = [
 let S, props = [], occ = new Map(), units = [], carts = [], foes = [], shots = [], pings = [];
 let sel = null, selU = [], placing = null, confirmDemolish = 0, scene = 'home';
 let raidOn = false, raidLoot = 0, W = null, pick = {}, trader = null, uid = 1, clock = 0;
+let siege = null; // assaut en cours sur le royaume d'un autre joueur : l'état du royaume est mis de côté
+let net = null, netNote = ''; // identité en ligne { id, token, name }
 let explored = new Uint8Array(N * N), visible = new Uint8Array(N * N), fogCv = null, fogT = 0;
 const cam = { x: 0, y: 0, z: 0.7 };
 const camSaved = { home: null, world: null };
@@ -106,6 +109,8 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const mmss = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 const bc = (b) => { const n = B[b.type].size; return { x: b.x + (n - 1) / 2, y: b.y + (n - 1) / 2 }; };
 const pickOne = (a) => a[(Math.random() * a.length) | 0];
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const foeColor = () => FACTIONS[(FACTIONS.indexOf(S.faction) + 2) % 4];
 
 function rng(seed) {
   let a = seed >>> 0;
@@ -125,7 +130,7 @@ function snapshot() { // fige les unités et la carte explorée dans l'état sau
   return S;
 }
 function save() {
-  if (TEST || !S) return;
+  if (TEST || !S || siege) return; // jamais pendant un assaut : l'état courant n'est pas le royaume
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(snapshot())); } catch (e) { /* stockage indisponible */ }
 }
 function load() {
@@ -305,12 +310,13 @@ function sfx(name, x, y) { // (x, y) en tuiles : un bruit hors de l'écran ne s'
 // ------------------------------------------------------------------ sprites
 const SPR = {};
 async function loadSprites() {
-  await Promise.all(Object.keys(M.sprites).map(async (id) => {
+  await Promise.all(Object.keys(M.sprites).map(async (id) => { // eslint-disable-line
     const m = M.sprites[id];
-    let url = 'assets/sprites/' + m.file;
+    let url = 'assets/sprites/' + m.file, raw = null;
     try {
       let txt = await (await fetch(url)).text();
       if (!txt || txt.indexOf('<svg') < 0) throw new Error('svg');
+      raw = txt;
       txt = txt.split(M.faction).join(S.faction);
       url = URL.createObjectURL(new Blob([txt], { type: 'image/svg+xml' }));
     } catch (e) { /* file:// : on garde l'URL directe, sans teinte de faction */ }
@@ -329,6 +335,13 @@ async function loadSprites() {
       thumb = t.toDataURL();
     } catch (e) { /* canvas non lisible : vignette brute */ }
     SPR[id] = { c, m, url, thumb };
+    SPR['e_' + id] = SPR[id];
+    if (raw && raw.indexOf(M.faction) >= 0) { // même sprite aux couleurs d'un autre joueur
+      const u2 = URL.createObjectURL(new Blob([raw.split(M.faction).join(foeColor())], { type: 'image/svg+xml' })), i2 = new Image();
+      await new Promise((ok) => { i2.onload = ok; i2.onerror = ok; i2.src = u2; });
+      const c2 = document.createElement('canvas'); c2.width = c.width; c2.height = c.height;
+      try { c2.getContext('2d').drawImage(i2, 0, 0, c2.width, c2.height); SPR['e_' + id] = { c: c2, m, url: u2, thumb: u2 }; } catch (e) { /* garde la couleur du joueur */ }
+    }
   }));
 }
 const SCALE = { personnages: 0.42, vehicules: 0.8, props: 1, batiments: 1 };
@@ -410,7 +423,7 @@ function findPath(sx, sy, gx, gy, soft) { // parcours en largeur ; soft : traver
       const nx = x + dx, ny = y + dy, nk = key(nx, ny);
       if (!inMap(nx, ny) || prev[nk] >= 0) continue;
       const o = occ.get(nk);
-      if (o && nk !== goal && !(soft && o.kind === 'prop') && !(!soft && o.type === 'porte' && !o.left)) continue; // les portes laissent passer le joueur
+      if (o && nk !== goal && !(soft && o.kind === 'prop') && !(!soft && o.type === 'porte' && !o.left && !o.kind)) continue; // ses propres portes laissent passer le joueur
       prev[nk] = k; q.push(nk);
     }
   }
@@ -446,7 +459,7 @@ function flood(o, soft) { // tuiles atteignables depuis o (mêmes règles que fi
       const nx = x + dx, ny = y + dy, nk = key(nx, ny);
       if (!inMap(nx, ny) || ok[nk]) continue;
       const b = occ.get(nk);
-      if (b && !(soft && b.kind === 'prop') && !(!soft && b.type === 'porte' && !b.left)) continue;
+      if (b && !(soft && b.kind === 'prop') && !(!soft && b.type === 'porte' && !b.left && !b.kind)) continue;
       ok[nk] = 1; q.push(nk);
     }
   }
@@ -477,7 +490,7 @@ function repath() { // après une construction, une destruction ou une récolte 
   for (const o of units.concat(carts, foes, trader ? [trader] : [])) {
     o.path = undefined; o.gk = -1; o.dt = null; o.at = false;
     const here = occ.get(key(Math.round(o.x), Math.round(o.y)));
-    if (!o.soft && here && !(here.type === 'porte' && !here.left) && inMap(Math.round(o.x), Math.round(o.y))) [o.x, o.y] = nearFree(Math.round(o.x), Math.round(o.y));
+    if (!o.soft && here && !(here.type === 'porte' && !here.left && !here.kind) && inMap(Math.round(o.x), Math.round(o.y))) [o.x, o.y] = nearFree(Math.round(o.x), Math.round(o.y));
   }
   for (const c of carts) aimCart(c);
   if (trader) aimTrader();
@@ -491,6 +504,7 @@ function spawn(type, x, y) {
   return u;
 }
 function syncHero() {
+  if (siege) return;
   const h = units.find((u) => u.type === 'chevalier');
   if (heroReady() && !h) { const p = pickOne(ringOf(S.b[0])) || nearFree(PC[0], PC[1] + 2); spawn('chevalier', p[0], p[1]); }
   else if (!heroReady() && h && S.hero.away) kill(h, true);
@@ -696,6 +710,7 @@ function addFoe(type, x, y, mode) {
   foes.push(f); return f;
 }
 function tickFoe(dt) {
+  if (siege) return; // pas de croissance ni de raid pendant un assaut
   if (!S.foe.b.length) { if (Date.now() > S.foe.deadUntil) { foundFoe(); toast('Une nouvelle civilisation ennemie s\'est installée'); } return; }
   S.foe.growT -= dt; if (S.foe.growT <= 0) { S.foe.growT = 70; growFoe(); }
   S.foe.guardT -= dt;
@@ -740,6 +755,7 @@ function destroyB(b) { // un bâtiment du joueur tombe
 function destroyFoeB(b) {
   mark(b, null); S.foe.b.splice(S.foe.b.indexOf(b), 1);
   if (sel === b) select(null);
+  if (siege) { sfx('destroy', b.x, b.y); repath(); if (b.type === 'donjon') siege.donjon = true; if (siege.donjon || !S.foe.b.length) siege.over = true; return; } // le bilan se fait en fin de tour de simulation
   sfx('destroy', b.x, b.y);
   if (b.type === 'camp') { S.res.gold += 60; toast('Camp ennemi détruit · +60 or'); repath(); return; }
   for (const c of S.foe.b.slice()) { mark(c, null); } // la forteresse tombe : toute la base s'effondre
@@ -762,7 +778,7 @@ function pickTarget(f) { // bâtiment du joueur le plus proche qu'on peut attein
   return best || wall;
 }
 function actFoe(f, dt) {
-  const d = U[f.type], sp = d.speed * dt, fc = { x: EC[0] + 0.5, y: EC[1] + 0.5 };
+  const d = U[f.type], sp = d.speed * dt, fc = siege ? { x: PC[0] + 0.5, y: PC[1] + 0.5 } : { x: EC[0] + 0.5, y: EC[1] + 0.5 };
   f.cd -= dt;
   if (f.mode === 'flee') { if (walk(f, EC[0] - 1, EC[1] - 1, 1.6 * sp, true) || dist(f, fc) < 3) f.gone = true; return; }
   let t = nearestOf(units, f, f.mode === 'guard' ? 4.5 : 3.5);
@@ -832,7 +848,14 @@ function genWorld() {
     if (terr[wk(i, j)] || d < 3.4 || nodes.some((n) => Math.hypot(n.x + (n.size - 1) / 2 - i, n.y + (n.size - 1) / 2 - j) < 3.3)) continue;
     nodes.push({ kind: 'node', id: 'c' + nodes.length, type: 'camp', x: i, y: j, size: 1, base: Math.max(1, Math.min(6, Math.round(d / 2.4))) });
   }
-  const busy = (i, j) => Math.hypot(i - c, j - c) < 2.2 || nodes.some((n) => Math.hypot(n.x + (n.size - 1) / 2 - i, n.y + (n.size - 1) / 2 - j) < n.size + 0.6);
+  const slots = [];
+  for (let t = 0; t < 900 && slots.length < 9; t++) { // emplacements réservés aux royaumes d'autres joueurs
+    const i = 2 + ((r() * (WN - 5)) | 0), j = 2 + ((r() * (WN - 5)) | 0), d = Math.hypot(i + 0.5 - c, j + 0.5 - c);
+    if (d < 4.2 || d > 11 || terr[wk(i, j)] || terr[wk(i + 1, j)] || terr[wk(i, j + 1)] || terr[wk(i + 1, j + 1)]) continue;
+    if (nodes.some((n) => Math.hypot(n.x + (n.size - 1) / 2 - i - 0.5, n.y + (n.size - 1) / 2 - j - 0.5) < 3.4) || slots.some((q) => Math.hypot(q[0] - i, q[1] - j) < 3.4)) continue;
+    slots.push([i, j]);
+  }
+  const busy = (i, j) => Math.hypot(i - c, j - c) < 2.2 || slots.some((q) => Math.hypot(q[0] + 0.5 - i, q[1] + 0.5 - j) < 2.2) || nodes.some((n) => Math.hypot(n.x + (n.size - 1) / 2 - i, n.y + (n.size - 1) / 2 - j) < n.size + 0.6);
   const wprops = [], cl = new Map();
   for (let i = 0; i < WN; i++) for (let j = 0; j < WN; j++) {
     const a = r(), b = r(), ck = ((i / 3) | 0) * 64 + ((j / 3) | 0);
@@ -849,12 +872,14 @@ function genWorld() {
     const t = terr[wk(i, j)];
     return t === 1 ? (rr() < 0.5 ? '#3f7fa6' : '#4487ad') : t === 2 ? '#d3c184' : GRASS[(rr() * 4) | 0];
   }, S.seed ^ 0x1234567);
-  W = { terr, nodes, props: wprops, ground: g };
+  W = { terr, nodes, props: wprops, ground: g, slots, rivals: [], remote: [] };
+  setRivals();
 }
 const nodeState = (n) => S.w.nodes[n.id] || {};
 const nodeLvl = (n) => Math.min(9, n.base + (nodeState(n).k || 0));
 const nodeAlive = (n) => !(nodeState(n).until > Date.now());
-const nodeName = (n) => (n.type === 'camp' ? 'Camp de brigands' : 'Forteresse noire');
+const nodeName = (n) => (n.kind === 'rival' ? (n.bot ? 'Royaume d\'entraînement niv. ' + n.lvl : 'Royaume de ' + n.name) : n.type === 'camp' ? 'Camp de brigands' : 'Forteresse noire');
+const nodeOf = (m) => m.rival || W.nodes.find((x) => x.id === m.node);
 const nodeC = (n) => ({ x: n.x + (n.size - 1) / 2, y: n.y + (n.size - 1) / 2 });
 function garrison(n) {
   const L = nodeLvl(n), fort = n.type === 'forteresse';
@@ -897,14 +922,21 @@ function sendMarch(n) {
   if (!sumUnits(army)) return toast('Aucune troupe sélectionnée');
   const hero = !!pick.hero && heroReady();
   if (hero) { S.hero.away = true; syncHero(); }
-  S.w.marches.push({ id: S.nid++, node: n.id, units: army, hero, t: 0, total: travelTime(n), phase: 'go', loot: null });
+  S.w.marches.push({ id: S.nid++, node: n.id, units: army, hero, t: 0, total: travelTime(n), phase: 'go', loot: null,
+    rival: n.kind === 'rival' ? { kind: 'rival', id: n.id, name: n.name, bot: !!n.bot, lvl: n.lvl, age: n.age, x: n.x, y: n.y, size: 2 } : null });
   toast('Armée en marche vers ' + nodeName(n).toLowerCase()); select(null); save();
 }
 const listUnits = (u, names) => Object.keys(u).filter((k) => u[k] > 0).map((k) => u[k] + ' ' + (names[k] || k)).join(', ') || 'aucune';
 function tickMarches(dt, quiet) {
   for (const m of S.w.marches.slice()) {
+    if (m.phase === 'ready') continue; // l'armée attend l'ordre d'assaut devant un royaume de joueur
     m.t += dt; if (m.t < m.total) continue;
     const n = W.nodes.find((x) => x.id === m.node);
+    if (m.phase === 'go' && m.rival) {
+      m.phase = 'ready'; m.t = m.total;
+      if (!quiet) { toast('Votre armée est devant ' + nodeName(m.rival).toLowerCase() + ' : lancez l\'assaut'); sfx('done'); }
+      refresh(); continue;
+    }
     if (m.phase === 'go') {
       if (!n || !nodeAlive(n)) { m.phase = 'back'; m.t = 0; continue; }
       const L = nodeLvl(n), res = battle(m.units, n, m.hero), loot = res.win ? lootOf(n) : null;
@@ -945,7 +977,8 @@ function report(n, L, res, loot) {
 $('#closeReport').addEventListener('click', () => $('#report').close());
 
 function setScene(s) {
-  if (s === scene) return;
+  if (s === scene || siege) return;
+  if (s === 'world') loadRivals();
   camSaved[scene] = { ...cam };
   scene = s; stopPlacing(); select(null); selU = []; setBox(false);
   if (camSaved[s]) Object.assign(cam, camSaved[s]); else centerCam();
@@ -954,6 +987,141 @@ function setScene(s) {
   clampCam(); hud();
 }
 $('#worldBtn').addEventListener('click', () => setScene(scene === 'home' ? 'world' : 'home'));
+
+// ------------------------------------------------------------------ autres joueurs : royaumes rivaux et assauts en différé
+const LOOT_CAP = [0, 300, 600, 1000, 1500];
+function botSnap(lvl) { // royaume d'entraînement tenu par l'ordinateur
+  const b = [['donjon', 10, 10], ['maison', 13, 10], ['maison', 13, 11], ['ferme', 8, 13], ['scierie', 7, 9]];
+  if (lvl >= 2) b.push(['caserne', 11, 14], ['tour', 13, 13], ['maison', 9, 13]);
+  if (lvl >= 3) { b.push(['tour', 8, 8], ['caserne', 8, 10]); for (let k = 6; k <= 15; k++) b.push([lvl >= 4 ? 'mur' : 'palissade', k, 15], [lvl >= 4 ? 'mur' : 'palissade', 15, k - 1]); }
+  const res = {}; for (const k of RES) res[k] = 1600 * lvl;
+  return { soft: [1, 0.5, 0.75, 1, 1][lvl], seed: 9000 + lvl, gone: [], b, army: { lancier: [0, 2, 4, 6, 9][lvl], archer: [0, 0, 1, 3, 6][lvl], catapulte: 0 }, res, tech: lvl >= 3 ? ['cuir', 'lames'] : [], age: Math.min(4, lvl) };
+}
+const lootable = (snap) => { const o = {}; for (const k of RES) o[k] = Math.min(Math.floor(snap.res[k] * 0.25), LOOT_CAP[snap.age]); return o; };
+function setRivals() { // entraînements d'abord, puis les joueurs proposés par le serveur
+  const list = [], lv = [1, 2, 3].map((k) => Math.min(4, k + Math.max(0, age() - 2)));
+  lv.forEach((lvl, i) => { const q = W.slots[i]; if (q) list.push({ kind: 'rival', id: 'bot' + (i + 1), bot: true, lvl, age: Math.min(4, lvl), name: 'Entraînement', x: q[0], y: q[1], size: 2 }); });
+  W.remote.forEach((c, i) => { const q = W.slots[3 + i]; if (q) list.push({ kind: 'rival', id: c.id, name: c.name, age: c.age, power: c.power, x: q[0], y: q[1], size: 2 }); });
+  W.rivals = list;
+}
+async function api(route, body) {
+  const r = await fetch('api/' + route, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
+  const d = await r.json().catch(() => ({ error: 'Service en ligne injoignable' }));
+  if (!r.ok || d.error) throw new Error(d.error || 'Service en ligne injoignable');
+  return d;
+}
+try { net = JSON.parse(localStorage.getItem('warlike-roe-net')); } catch (e) { net = null; }
+const power = () => S.b.filter(done).length * 10 + units.reduce((n, u) => n + (U[u.type].army ? 12 : 3), 0) + age() * 50;
+function snapNet() { // photo du royaume publiée pour les autres joueurs
+  const res = {}; for (const k of RES) res[k] = Math.floor(S.res[k]);
+  return { seed: S.seed, gone: S.gone.slice(-300), b: S.b.filter(done).map((b) => [b.type, b.x, b.y]), army: { lancier: armyCount('lancier'), archer: armyCount('archer'), catapulte: armyCount('catapulte') }, res, tech: Object.keys(S.tech), age: age() };
+}
+let netT = 0, lastSnap = '';
+async function netSync(force) {
+  if (!net || siege || TEST) return;
+  const snap = snapNet(), js = JSON.stringify(snap);
+  try {
+    const d = await api('sync', { id: net.id, token: net.token, name: net.name, power: power(), faction: S.faction, snap, changed: js !== lastSnap, force: !!force });
+    lastSnap = js; net.trophies = d.trophies; net.shield = d.shield; netNote = 'Synchronisé à ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    if (d.inbox && d.inbox.length && !siege) applyInbox(d.inbox);
+  } catch (e) { netNote = e.message; if (/inconnu/.test(e.message)) { net = null; try { localStorage.removeItem('warlike-roe-net'); } catch (err) { /* ignore */ } } }
+  netBox();
+}
+function applyInbox(list) { // attaques subies pendant l'absence
+  const tot = {};
+  for (const a of list) for (const k of RES) { const l = Math.min(Math.floor(S.res[k]), (a.loot && a.loot[k]) || 0); S.res[k] -= l; tot[k] = (tot[k] || 0) + l; }
+  $('#report h2').textContent = 'Votre royaume a été attaqué'; $('#report h2').className = 'lose';
+  $('#reportBody').innerHTML = '<dl>' + list.map((a) => '<dt>' + esc(a.from) + '</dt><dd>' + (a.stars > 0 ? a.stars + ' étoile' + (a.stars > 1 ? 's' : '') + ' sur 3' : 'assaut repoussé') + '</dd>').join('') +
+    '<dt>Pillé</dt><dd>' + costHTML(tot).replace('Coût', 'Pillé') + '</dd></dl><p class="muted">Un bouclier protège votre royaume pendant une heure après une attaque réussie.</p>';
+  const d = $('#report'); if (!d.open) { if (d.showModal) d.showModal(); else d.setAttribute('open', ''); }
+  sfx('raid'); save();
+}
+async function loadRivals() {
+  if (!net || TEST) return;
+  try { const d = await api('targets', { id: net.id, token: net.token }); W.remote = d.targets || []; setRivals(); } catch (e) { netNote = e.message; }
+}
+function netBox() {
+  const el = $('#netBox'); if (!el) return;
+  el.innerHTML = net
+    ? '<p>Royaume en ligne : <b>' + esc(net.name) + '</b> · ' + (net.trophies || 0) + ' trophées' + (net.shield > Date.now() ? ' · bouclier actif' : '') + '</p><p class="muted">' + esc(netNote || 'Les autres joueurs peuvent attaquer ce royaume en votre absence.') + '</p><div class="row"><button class="btn ghost danger" data-net="leave">Quitter le jeu en ligne</button></div>'
+    : '<p class="muted">En rejoignant, votre royaume devient visible des autres joueurs, qui peuvent l\'attaquer en votre absence et piller une partie de vos réserves. Vous pouvez quitter à tout moment.</p><div class="row"><input id="netName" maxlength="20" placeholder="Nom du royaume" aria-label="Nom du royaume"><button class="btn primary" data-net="join">Rejoindre</button></div>' + (netNote ? '<p class="muted">' + esc(netNote) + '</p>' : '');
+}
+$('#netBox').addEventListener('click', async (e) => {
+  const el = e.target.closest('[data-net]'); if (!el) return;
+  el.disabled = true;
+  try {
+    if (el.dataset.net === 'join') {
+      const name = $('#netName').value.trim();
+      if (name.length < 3) throw new Error('Nom trop court (3 caractères au moins)');
+      const d = await api('register', { name });
+      net = { id: d.id, token: d.token, name: d.name }; netNote = '';
+      try { localStorage.setItem('warlike-roe-net', JSON.stringify(net)); } catch (err) { /* stockage indisponible */ }
+      await netSync(true); loadRivals();
+    } else {
+      await api('leave', { id: net.id, token: net.token });
+      net = null; netNote = 'Vous avez quitté le jeu en ligne.'; W.remote = []; setRivals();
+      try { localStorage.removeItem('warlike-roe-net'); } catch (err) { /* ignore */ }
+    }
+  } catch (err) { netNote = err.message; }
+  netBox();
+});
+async function launchSiege(m) {
+  if (siege) return;
+  if (m.rival.bot) return beginSiege(m, botSnap(m.rival.lvl), lootable(botSnap(m.rival.lvl)));
+  try { const d = await api('scout', { id: net.id, token: net.token, target: m.rival.id }); beginSiege(m, d.snap, d.loot); }
+  catch (e) { toast(e.message + ' · l\'armée rentre'); m.phase = 'back'; m.t = 0; refresh(); }
+}
+function beginSiege(m, snap, loot) { // met le royaume de côté et charge celui de la cible
+  const stash = { S, units, carts, foes, shots, pings, props, occ, explored, visible, ground, raidOn, raidLoot, trader, clock, W, scene, cam: { ...cam } };
+  const T = newState();
+  Object.assign(T, { seed: snap.seed, gone: snap.gone || [], faction: S.faction, quest: QUESTS.length, tech: { ...S.tech }, hero: { ...S.hero, away: false, down: 0 }, units: [],
+    foe: { lvl: 1, b: [], deadUntil: 0, growT: 1e9, guardT: 1e9, kills: 0 } });
+  T.raid.t = 1e9; T.trade.t = 1e9;
+  T.b = [{ id: 1, type: 'bivouac', x: EC[0], y: EC[1], lvl: age(), hp: 99999, left: 0, total: 0, q: [] }];
+  siege = { stash, mid: m.id, rival: m.rival, left: 180, loot, donjon: false, total: 1, sent: { ...m.units } };
+  scene = 'home'; document.body.classList.remove('world'); document.body.classList.add('siege');
+  init(T);
+  const solid = ((snap.tech || []).includes('maconnerie') ? 1.2 : 1) * (snap.soft || 1); // les royaumes d'entraînement faibles ont des murs moins solides
+  for (const [type, x, y] of snap.b) if (B[type] && free(type, x, y)) { const b = addFoeB(type, x, y); b.hp = b.max = Math.round(B[type].hp * solid); }
+  siege.total = Math.max(1, S.foe.b.length);
+  const posts = freeAround(PC[0], PC[1], 2, 1, 4);
+  for (const t of ['lancier', 'archer']) for (let i = 0; i < Math.min(20, snap.army[t] || 0); i++) { const p = pickOne(posts) || nearFree(PC[0] + 2, PC[1] + 2); addFoe(t, p[0], p[1], 'guard'); }
+  const mine = []; for (const u of UNITS) for (let i = 0; i < (m.units[u] || 0); i++) mine.push(u);
+  if (m.hero) mine.push('chevalier');
+  spread(EC[0] - 1, EC[1] - 1, mine.length).forEach((c, i) => spawn(mine[i], c[0], c[1]));
+  explored.fill(1); repath(); see();
+  [cam.x, cam.y] = tw(EC[0] - 2, EC[1] - 2); cam.z = Math.max(0.4, Math.min(0.75, Math.min(vw, vh) / 700)); clampCam();
+  hudHtml = ''; hud(); refresh();
+  toast('Assaut lancé : abattez le donjon avant la fin du temps'); sfx('raid');
+}
+function endSiege() { // bilan, puis retour au royaume
+  const sg = siege, frac = 1 - S.foe.b.length / sg.total, stars = sg.donjon ? (frac >= 0.6 ? 3 : 2) : frac >= 0.4 ? 1 : 0;
+  const left = {}, lost = {}, loot = {};
+  for (const u of UNITS) { left[u] = armyCount(u); lost[u] = Math.max(0, (sg.sent[u] || 0) - left[u]); }
+  for (const k of RES) loot[k] = Math.floor((sg.loot[k] || 0) * stars / 3);
+  const heroAlive = units.some((u) => u.type === 'chevalier');
+  siege = null;
+  ({ S, units, carts, foes, shots, pings, props, occ, explored, visible, ground, raidOn, raidLoot, trader, clock, W, scene } = sg.stash);
+  Object.assign(cam, sg.stash.cam); sel = null; selU = []; placing = null;
+  document.body.classList.remove('siege'); document.body.classList.toggle('world', scene === 'world');
+  const m = S.w.marches.find((x) => x.id === sg.mid);
+  if (m) {
+    m.units = left; m.loot = stars > 0 ? loot : null; m.phase = 'back'; m.t = 0;
+    if (m.hero && !heroAlive) { m.hero = false; S.hero.away = false; S.hero.down = Date.now() + 60000; }
+    if (!sumUnits(left) && !m.hero) S.w.marches.splice(S.w.marches.indexOf(m), 1);
+  }
+  S.stat.pvp = (S.stat.pvp || 0) + (stars > 0 ? 1 : 0);
+  see(); hudHtml = ''; hud(); refresh(); save();
+  const UN = { lancier: 'lancier(s)', archer: 'archer(s)', catapulte: 'catapulte(s)' };
+  $('#report h2').textContent = stars > 0 ? 'Assaut réussi · ' + stars + ' étoile' + (stars > 1 ? 's' : '') + ' sur 3' : 'Assaut repoussé';
+  $('#report h2').className = stars > 0 ? 'win' : 'lose';
+  $('#reportBody').innerHTML = '<p>' + esc(nodeName(sg.rival)) + '</p><dl><dt>Détruit</dt><dd>' + Math.round(frac * 100) + ' %' + (sg.donjon ? ', donjon abattu' : '') + '</dd><dt>Pertes</dt><dd>' + listUnits(lost, UN) + '</dd><dt>Survivants</dt><dd>' + listUnits(left, UN) + '</dd>' +
+    (stars > 0 ? '<dt>Butin</dt><dd>' + costHTML(loot).replace('Coût', 'Butin') + '</dd>' : '') + '</dl><p class="muted">' + (sumUnits(left) ? 'L\'armée rentre au royaume' + (stars > 0 ? ' avec le butin.' : '.') : 'Aucun survivant.') + '</p>';
+  const d = $('#report'); if (!d.open) { if (d.showModal) d.showModal(); else d.setAttribute('open', ''); }
+  sfx(stars > 0 ? 'win' : 'destroy');
+  if (!sg.rival.bot && net) api('result', { id: net.id, token: net.token, target: sg.rival.id, stars, loot }).then((r) => { net.trophies = r.trophies; netBox(); }).catch((e) => toast('Résultat non transmis : ' + e.message));
+  return { stars, loot, left };
+}
 
 // ------------------------------------------------------------------ rendu
 function diamond(wx, wy, n) { ctx.beginPath(); ctx.moveTo(wx - HW * n, wy); ctx.lineTo(wx, wy - HH * n); ctx.lineTo(wx + HW * n, wy); ctx.lineTo(wx, wy + HH * n); ctx.closePath(); }
@@ -986,7 +1154,7 @@ function draw() {
   if (scene === 'world') return drawWorld();
   const vis = begin(N, ground);
 
-  if (sel && sel.kind !== 'node') {
+  if (sel && sel.kind !== 'node' && sel.kind !== 'rival') {
     const [wx, wy, n] = sel.kind === 'prop' || sel.kind === 'trader' ? [(sel.x - sel.y) * HW, (sel.x + sel.y) * HH, 1] : bCenter(sel);
     diamond(wx, wy, n); ctx.fillStyle = sel.kind === 'fb' ? 'rgba(255,110,90,.3)' : 'rgba(232,185,58,.28)'; ctx.fill(); ctx.strokeStyle = sel.kind === 'fb' ? '#ff8a73' : '#e8b93a'; ctx.lineWidth = 3; ctx.stroke();
   }
@@ -1020,14 +1188,15 @@ function draw() {
       const k = o.type === 'brute' ? 1.25 : 1, mine = kind === 2, max = mine ? hpOf(o.type) : U[o.type].hp, picked = mine && selU.includes(o);
       if (picked) { ctx.beginPath(); ctx.ellipse(wx, wy, 22, 11, 0, 0, 7); ctx.lineWidth = 3; ctx.strokeStyle = '#f3ead2'; ctx.stroke(); }
       if (o.type === 'catapulte') blit('catapulte', wx, wy, 1, o.flip);
-      else blit(o.type, wx, wy - (clock - (o.mv || -9) < 0.2 || (mine && o.at && o.ord.k !== 'idle') ? Math.abs(Math.sin(o.ph || 0)) * 3 : 0), k, o.flip);
+      else blit(kind === 4 && siege ? 'e_' + o.type : o.type, wx, wy - (clock - (o.mv || -9) < 0.2 || (mine && o.at && o.ord.k !== 'idle') ? Math.abs(Math.sin(o.ph || 0)) * 3 : 0), k, o.flip);
       if (o.hp < max || picked) bar(wx, wy - 76 * k, 30, o.hp / max, mine ? '#7fd26a' : '#ff6e5a', 4);
       if (o.carry && o.carry.n) blit(CARRY[o.carry.res], wx + (o.flip ? -12 : 12), wy - 4, 0.3);
     }
     else if (kind === 3) { ctx.globalAlpha = 0.75; blit(o.type, wx, wy); ctx.globalAlpha = 1; }
     else {
       const d = B[o.type], building = kind === 1 && o.left > 0 && !o.up, max = kind === 6 ? o.max : bmax(o);
-      blit(building ? 'chantier' : o.type, wx, wy, building ? d.size : 1);
+      blit(building ? 'chantier' : o.type === 'bivouac' ? 'feu' : kind === 6 && siege ? 'e_' + o.type : o.type, wx, wy, building ? d.size : 1);
+      if (o.type === 'bivouac') blit('banniere', wx + 26, wy + 6, 0.8);
       if (kind === 1 && o.r && !o.left) bar(wx, wy - d.hit - 18, 56, 1 - o.r.left / o.r.total, '#c9a2ff', 6);
       if (kind === 1 && o.left > 0) bar(wx, wy - (building ? 70 * d.size : d.hit) - 6, 70 * d.size, 1 - o.left / (o.total || 1), '#e8b93a');
       else if (o.hp < max - 1) bar(wx, wy - d.hit - 6, 60 * d.size, o.hp / max, kind === 6 ? '#ff6e5a' : '#7fd26a', 6);
@@ -1051,14 +1220,14 @@ function draw() {
 }
 function drawWorld() {
   const vis = begin(WN, W.ground), hc = [HOME[0] + 0.5, HOME[1] + 0.5], [hx, hy] = tw(hc[0], hc[1]);
-  if (sel && sel.kind === 'node') {
+  if (sel && (sel.kind === 'node' || sel.kind === 'rival')) {
     const c = nodeC(sel), [wx, wy] = tw(c.x, c.y);
     diamond(wx, wy, sel.size); ctx.fillStyle = 'rgba(232,185,58,.3)'; ctx.fill(); ctx.strokeStyle = '#e8b93a'; ctx.lineWidth = 3; ctx.stroke();
   }
   diamond(hx, hy, 2); ctx.fillStyle = 'rgba(181,154,106,.9)'; ctx.fill();
   ctx.setLineDash([10, 10]); ctx.lineWidth = 4; ctx.strokeStyle = S.faction;
   for (const m of S.w.marches) {
-    const n = W.nodes.find((x) => x.id === m.node); if (!n) continue;
+    const n = nodeOf(m); if (!n) continue;
     const c = nodeC(n), [nx, ny] = tw(c.x, c.y);
     ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(nx, ny); ctx.stroke();
   }
@@ -1067,15 +1236,17 @@ function drawWorld() {
   for (const p of W.props) { const [wx, wy] = tw(p.x, p.y); if (vis(wx, wy)) list.push([p.x + p.y, 0, p, wx, wy]); }
   for (const n of W.nodes) { const c = nodeC(n), [wx, wy] = tw(c.x, c.y); list.push([c.x + c.y, 1, n, wx, wy]); }
   list.push([hc[0] + hc[1], 2, null, hx, hy]);
+  for (const n of W.rivals) { const c = nodeC(n), [wx, wy] = tw(c.x, c.y); list.push([c.x + c.y, 4, n, wx, wy]); }
   for (const m of S.w.marches) {
-    const n = W.nodes.find((x) => x.id === m.node); if (!n) continue;
-    const c = nodeC(n), p = m.phase === 'go' ? m.t / m.total : 1 - m.t / m.total, x = hc[0] + (c.x - hc[0]) * p, y = hc[1] + (c.y - hc[1]) * p, [wx, wy] = tw(x, y);
+    const n = nodeOf(m); if (!n) continue;
+    const c = nodeC(n), p = m.phase === 'ready' ? 0.86 : m.phase === 'go' ? m.t / m.total : 1 - m.t / m.total, x = hc[0] + (c.x - hc[0]) * p, y = hc[1] + (c.y - hc[1]) * p, [wx, wy] = tw(x, y);
     list.push([x + y, 3, m, wx, wy, (c.x - c.y < hc[0] - hc[1]) !== (m.phase !== 'go')]);
   }
   list.sort((a, b) => a[0] - b[0]);
   for (const [, kind, o, wx, wy, flip] of list) {
     if (kind === 0) blit(o.type, wx, wy);
     else if (kind === 2) blit('donjon', wx, wy);
+    else if (kind === 4) blit('e_donjon', wx, wy);
     else if (kind === 3) { blit('banniere', wx - 14, wy, 0.6); blit(o.hero ? 'chevalier' : o.units.lancier ? 'lancier' : o.units.archer ? 'archer' : 'catapulte', wx, wy, 1.5, flip); }
     else if (nodeAlive(o)) blit(o.type, wx, wy);
     else { ctx.globalAlpha = 0.55; blit('tas_bois', wx, wy); ctx.globalAlpha = 1; blit('feu', wx + 10, wy + 6, 0.8); }
@@ -1087,6 +1258,7 @@ function drawWorld() {
     if (nodeAlive(n)) badge(wx, wy - (n.size === 2 ? 190 : 78), 'Niv. ' + nodeLvl(n), '#2f2a36', '#f3ead2', ks);
     else badge(wx, wy - 60, mmss((nodeState(n).until - Date.now()) / 1000), '#31443f', '#b7c9bf', ks);
   }
+  for (const n of W.rivals) { const c = nodeC(n), [wx, wy] = tw(c.x, c.y); if (vis(wx, wy)) badge(wx, wy - 190, n.bot ? 'Entraînement ' + n.lvl : n.name, n.bot ? '#31443f' : foeColor(), '#fff', ks); }
   badge(hx, hy - 196, 'Votre royaume', '#f3ead2', '#14201c', ks);
 }
 
@@ -1219,7 +1391,7 @@ function tap(px, py, mouse) {
   const t = toTile(px, py);
   if (scene === 'world') {
     let hit = null, bd = 1e9;
-    for (const n of W.nodes) {
+    for (const n of W.nodes.concat(W.rivals)) {
       const c = nodeC(n), [wx, wy] = tw(c.x, c.y), d = Math.hypot(t.wx - wx, (t.wy - wy + 30 * n.size) * 1.4);
       if (d < 80 * n.size && d < bd) { bd = d; hit = n; }
     }
@@ -1252,6 +1424,14 @@ function costHTML(c) {
 const idleVillagers = () => units.filter((u) => u.type === 'villageois' && u.ord.k === 'idle');
 let hudHtml = '';
 function hud() { // ne touche au DOM que si quelque chose a changé : un bouton recréé sous le doigt perd le toucher
+  const ready = !siege && S.w.marches.some((m) => m.phase === 'ready');
+  $('#retreatBtn').hidden = !siege; $('#siegeBtn').hidden = !ready;
+  if (siege) {
+    const h = '<div class="chip raid hot">Assaut · ' + mmss(Math.max(0, siege.left)) + '</div><div class="chip">Détruit ' + Math.round((1 - S.foe.b.length / siege.total) * 100) + ' %</div><div class="chip"><i class="dot army"></i>' + units.length + '</div>';
+    if (h !== hudHtml) { hudHtml = h; $('#res').innerHTML = h; }
+    $('#idleBtn').hidden = true; $('#traderBtn').hidden = true;
+    return;
+  }
   let h = RES.map((k) => '<div class="chip" title="' + RES_NAME[k] + '"><i class="dot ' + k + '"></i>' + fmt(S.res[k]) + '</div>').join('') +
     '<div class="chip" title="population"><i class="dot pop"></i>' + popUsed() + '/' + popCap() + '</div>' +
     '<div class="chip age" title="' + AGES[age() - 1] + '">Âge ' + ['I', 'II', 'III', 'IV'][age() - 1] + '</div>';
@@ -1269,6 +1449,12 @@ function hud() { // ne touche au DOM que si quelque chose a changé : un bouton 
 }
 let idleI = 0;
 $('#traderBtn').addEventListener('click', () => { if (!trader) return; if (scene !== 'home') setScene('home'); selU = []; select(trader); });
+$('#retreatBtn').addEventListener('click', () => { if (siege) endSiege(); });
+$('#siegeBtn').addEventListener('click', () => {
+  const m = S.w.marches.find((x) => x.phase === 'ready'); if (!m) return;
+  if (scene !== 'world') setScene('world');
+  select(W.rivals.find((r) => r.id === m.rival.id) || m.rival);
+});
 $('#idleBtn').addEventListener('click', () => { // passe d'un villageois inactif au suivant et centre la carte dessus
   const l = idleVillagers(); if (!l.length) return;
   const u = l[idleI++ % l.length]; sel = null; selU = [u]; [cam.x, cam.y] = tw(u.x, u.y); clampCam(); refresh();
@@ -1362,7 +1548,7 @@ $('#placeOk').addEventListener('click', confirmPlacing);
 function select(o) {
   sel = o; confirmDemolish = 0;
   if (o) selU = [];
-  if (o && o.kind === 'node') { pick = { hero: heroReady() }; for (const u of UNITS) pick[u] = armyCount(u); }
+  if (o && (o.kind === 'node' || o.kind === 'rival')) { pick = { hero: heroReady() }; for (const u of UNITS) pick[u] = armyCount(u); }
   refresh();
 }
 const ORD = { idle: 'inactif', move: 'en déplacement', gather: 'récolte', build: 'construit', farm: 'cultive', attack: 'au combat' };
@@ -1393,16 +1579,38 @@ function nodePanel(n) {
   else h += '<p>L\'' + AGES[1] + ' débloque le chevalier, un héros qui mène l\'armée.</p>';
   return h + '<div class="acts"><button class="btn primary" data-act="attack"' + (sumUnits(pick) ? '' : ' disabled') + '>Attaquer</button></div>';
 }
+function pickerHTML() { // choix des troupes à envoyer
+  if (!UNITS.some((u) => armyCount(u))) return '<p>Aucune troupe disponible : formez des soldats à la caserne du royaume.</p>';
+  let h = '<div class="steps">';
+  for (const u of UNITS) if (armyCount(u) > 0) {
+    pick[u] = Math.min(pick[u] || 0, armyCount(u));
+    h += '<div class="stepper"><button class="btn" data-act="minus" data-u="' + u + '" aria-label="Moins de ' + U[u].plural + '">−</button><span><b>' + pick[u] + '</b>/' + armyCount(u) + ' ' + U[u].plural +
+      '</span><button class="btn" data-act="plus" data-u="' + u + '" aria-label="Plus de ' + U[u].plural + '">+</button></div>';
+  }
+  h += '</div>';
+  if (heroReady()) h += '<div class="acts"><button class="btn toggle' + (pick.hero ? ' on' : '') + '" data-act="hero" aria-pressed="' + !!pick.hero + '">Chevalier niv. ' + S.hero.lvl + '<small>' + (pick.hero ? 'mène l\'armée' : 'reste au royaume') + '</small></button></div>';
+  return h + '<div class="acts"><button class="btn primary" data-act="attack"' + (sumUnits(pick) ? '' : ' disabled') + '>Envoyer l\'armée</button></div>';
+}
+function rivalPanel(n) {
+  const m = S.w.marches.find((x) => x.rival && x.rival.id === n.id), UN = { lancier: 'lancier(s)', archer: 'archer(s)', catapulte: 'catapulte(s)' };
+  let h = '<h2>' + esc(nodeName(n)) + '</h2>';
+  if (m && m.phase === 'ready') return h + '<p>Votre armée est en position : ' + listUnits(m.units, UN) + (m.hero ? ', menée par le chevalier' : '') + '. L\'assaut dure 3 minutes au plus ; abattre le donjon donne la victoire.</p><div class="acts"><button class="btn primary" data-act="assault">Lancer l\'assaut</button><button class="btn ghost" data-act="recall">Rappeler l\'armée</button></div>';
+  if (m) return h + '<p>Votre armée est ' + (m.phase === 'go' ? 'en route.' : 'sur le chemin du retour.') + '</p>';
+  h += '<p>' + (n.bot ? 'Tenu par l\'ordinateur : il sert à s\'exercer et ne dépend pas du jeu en ligne.' : 'Royaume d\'un autre joueur · âge ' + n.age + ' · puissance ' + n.power + '. Il sera attaqué en son absence, défendu par ses tours, ses murs et sa garnison.') + ' Trajet : ' + travelTime(n) + ' s.</p>';
+  return h + pickerHTML();
+}
 const jobText = (b) => b.up ? 'Passage à l\'' + AGES[b.lvl] + ' : ' + Math.ceil(b.left) + ' s' : 'Construction' + (buildersAt(b) ? ' en cours…' : units.some((u) => u.ord.k === 'build' && u.ord.b === b) ? ' : un villageois est en route…' : ' arrêtée : envoyez-y un villageois.');
 function refresh() {
   const el = $('#panel');
   if (sel && sel.kind === 'trader' && sel !== trader) sel = null;
+  if (sel && sel.kind === 'rival' && scene !== 'world') sel = null;
   if (sel && sel.kind === 'fb' && !S.foe.b.includes(sel)) sel = null;
   if (sel && !sel.kind && !S.b.includes(sel)) sel = null;
   if (!sel && !selU.length) { el.hidden = true; return; }
   let h = '<button class="x" data-act="close" aria-label="Fermer">×</button>';
   if (!sel) h += unitsPanel();
   else if (sel.kind === 'node') h += nodePanel(sel);
+  else if (sel.kind === 'rival') h += rivalPanel(sel);
   else if (sel.kind === 'trader') {
     h += '<h2>Marchand itinérant</h2><p>Il échange une ressource contre une autre. Repart dans <span id="pstat">' + mmss(Math.max(0, sel.t)) + '</span>.</p><div class="acts">';
     sel.offers.forEach((o, i) => {
@@ -1410,7 +1618,7 @@ function refresh() {
     });
     h += '</div>';
   }
-  else if (sel.kind === 'fb') h += '<h2>' + B[sel.type].name + '</h2><p><span id="pstat">' + Math.ceil(sel.hp) + '/' + Math.round(sel.max) + ' PV</span>. ' + (sel.type === 'forteresse' ? 'Cœur de la civilisation ennemie : la détruire fait tomber toute sa base. Les catapultes y sont les plus efficaces.' : 'Chaque camp renforce la garnison ennemie.') + ' Sélectionnez vos soldats puis visez ce bâtiment pour l\'attaquer.</p>';
+  else if (sel.kind === 'fb') h += '<h2>' + B[sel.type].name + '</h2><p><span id="pstat">' + Math.ceil(sel.hp) + '/' + Math.round(sel.max) + ' PV</span>. ' + (siege ? (sel.type === 'donjon' ? 'L\'abattre donne la victoire.' : B[sel.type].wall ? 'Il faut ouvrir une brèche pour passer.' : 'Chaque bâtiment détruit compte pour le butin.') : sel.type === 'forteresse' ? 'Cœur de la civilisation ennemie : la détruire fait tomber toute sa base. Les catapultes y sont les plus efficaces.' : 'Chaque camp renforce la garnison ennemie.') + ' Sélectionnez vos soldats puis visez ce bâtiment pour l\'attaquer.</p>';
   else if (sel.kind === 'prop') {
     const m = M.sprites[sel.type], g = NODE[sel.type];
     h += '<h2>' + m.name + '</h2><p>' + (g ? 'Reste ' + sel.amt + ' ' + RES_NAME[g[0]] + '. Sélectionnez un villageois puis visez cette ressource.' : 'Décor du village.') + '</p><div class="acts">';
@@ -1427,6 +1635,7 @@ function refresh() {
     else if (d.train) h += 'Forme les troupes.';
     else if (d.gate) h += 'Vos unités la franchissent, pas l\'ennemi. ' + Math.ceil(b.hp) + '/' + bmax(b) + ' PV.';
     else if (d.wall) h += 'Bloque le passage : l\'ennemi doit l\'abattre. ' + Math.ceil(b.hp) + '/' + bmax(b) + ' PV.';
+    else if (b.type === 'bivouac') h += 'Point de départ de votre armée pour cet assaut.';
     else h += 'Tire des flèches sur les ennemis à portée.';
     if (!busy && b.r) h += ' <span id="pstat">Recherche : ' + TECH[b.r.id].name + ', ' + Math.ceil(b.r.left) + ' s</span>.';
     if (!busy && b.q.length) h += ' File : ' + b.q.map((q) => U[q.u].name.toLowerCase()).join(', ') + '.';
@@ -1441,7 +1650,7 @@ function refresh() {
         h += '<button class="btn tech" data-act="tech" data-t="' + id + '" data-cost=\'' + JSON.stringify(t.cost) + '\'' + (lock ? ' data-lock="1" disabled' : '') + '>' + t.name + '<small>' + (lock ? AGES[t.age - 1] : t.d) + '</small>' + (lock ? '' : costHTML(t.cost)) + '</button>';
       }
       if (b.type === 'donjon' && age() < 4) { const c = AGE_COST[age()]; h += '<button class="btn primary" data-act="age" data-cost=\'' + JSON.stringify(c) + '\'>' + AGES[age()] + costHTML(c) + '</button>'; }
-      if (b.type !== 'donjon') h += '<button class="btn ghost danger" data-act="demolish">' + (confirmDemolish === b.id ? 'Confirmer ?' : 'Démolir') + '</button>';
+      if (b.type !== 'donjon' && b.type !== 'bivouac') h += '<button class="btn ghost danger" data-act="demolish">' + (confirmDemolish === b.id ? 'Confirmer ?' : 'Démolir') + '</button>';
     } else if (!b.up) h += '<button class="btn ghost danger" data-act="demolish">' + (confirmDemolish === b.id ? 'Confirmer ?' : 'Annuler le chantier') + '</button>';
     h += '</div>';
   }
@@ -1453,7 +1662,9 @@ $('#panel').addEventListener('click', (e) => {
   if (act === 'close') { selU = []; return select(null); }
   if (act === 'stop') { for (const u of selU) { u.ord = { k: 'idle' }; u.dt = null; } return refresh(); }
   if (!sel) return;
-  if (sel.kind === 'node') {
+  if (sel.kind === 'rival' && act === 'assault') { const m = S.w.marches.find((x) => x.rival && x.rival.id === sel.id && x.phase === 'ready'); if (m) launchSiege(m); return; }
+  if (sel.kind === 'rival' && act === 'recall') { const m = S.w.marches.find((x) => x.rival && x.rival.id === sel.id && x.phase === 'ready'); if (m) { m.phase = 'back'; m.t = 0; } return refresh(); }
+  if (sel.kind === 'node' || sel.kind === 'rival') {
     const u = el.dataset.u;
     if (act === 'minus') pick[u] = Math.max(0, (pick[u] || 0) - 1);
     else if (act === 'plus') pick[u] = Math.min(armyCount(u), (pick[u] || 0) + 1);
@@ -1506,7 +1717,7 @@ const menu = $('#menu');
 function factionRow() {
   $('#factions').innerHTML = FACTIONS.map((c) => '<button class="sw' + (c === S.faction ? ' on' : '') + '" data-c="' + c + '" style="background:' + c + '" aria-label="Faction ' + c + '"></button>').join('');
 }
-$('#menuBtn').addEventListener('click', () => { factionRow(); if (menu.showModal) menu.showModal(); else menu.setAttribute('open', ''); });
+$('#menuBtn').addEventListener('click', () => { factionRow(); netBox(); if (menu.showModal) menu.showModal(); else menu.setAttribute('open', ''); });
 $('#closeMenu').addEventListener('click', () => menu.close());
 function soundLabel() { $('#soundBtn').textContent = muted ? 'Son : coupé' : 'Son : activé'; }
 $('#soundBtn').addEventListener('click', () => {
@@ -1541,6 +1752,7 @@ function keyPan(dt) {
 }
 let resetArmed = false;
 $('#resetBtn').addEventListener('click', () => {
+  if (siege) return toast('Impossible pendant un assaut');
   if (!resetArmed) { resetArmed = true; $('#resetBtn').textContent = 'Tout effacer ?'; setTimeout(() => { resetArmed = false; $('#resetBtn').textContent = 'Nouvelle partie'; }, 3000); return; }
   const f = S.faction; init(newState()); S.faction = f;
   camSaved.home = camSaved.world = null; scene = 'world'; setScene('home'); centerCam(); showQuest(); refresh(); hud(); save(); menu.close();
@@ -1562,6 +1774,7 @@ function init(state) { // installe une partie (neuve ou chargée)
   syncCarts(); syncHero(); see();
 }
 function simulate(dt) {
+  if (siege) { siege.left -= dt; if (siege.over || siege.left <= 0 || !units.length) { endSiege(); return; } }
   tick(dt);
   for (const u of units.slice()) actUnit(u, dt);
   for (const c of carts) actCart(c, dt);
@@ -1595,7 +1808,7 @@ function frame(t) {
       else if (sel && sel.r) ps.textContent = 'Recherche : ' + TECH[sel.r.id].name + ', ' + Math.ceil(sel.r.left) + ' s';
     }
   }
-  saveT += dt; if (saveT > 10) { saveT = 0; save(); }
+  saveT += dt; if (saveT > 10) { saveT = 0; save(); netT += 10; if (netT >= 120) { netT = 0; netSync(); } }
   requestAnimationFrame(frame);
 }
 function offline() { // pendant l'absence : chantiers, âges, formations et expéditions avancent (1 h max)
@@ -1610,13 +1823,14 @@ async function start() {
   $('#loading').remove();
   document.addEventListener('visibilitychange', () => { if (document.hidden) save(); else last = performance.now(); });
   window.addEventListener('pagehide', save);
+  netSync(true);
   requestAnimationFrame(frame);
   window.__roe = { // crochets pour tests/scenarios.js
     S: () => S, W: () => W, units: () => units, carts: () => carts, foes: () => foes, props: () => props, occ: () => occ, trader: () => trader,
     explored: () => explored, visible: () => visible, sel: () => ({ sel, selU }),
     B, U, N, PC, EC, NODE, TECH, T, hpOf, atkOf, bmax, sndCount, SND, lineTiles, startPlacing, setGhost, confirmPlacing, findPath, isMuted: () => muted, key, cam, toTile, toScreen, select, setScene, startRaid, spawnTrader, doTrade, sendMarch, draw, stored, tap, order, selectBox,
     spawn, spread, addFoe, placeBuilding, orderGather, orderFarm, orderMove, orderAttack, orderBuild, see, age, popUsed, popCap, armyCount, snapshot,
-    pick: (p) => { pick = p; },
+    pick: (p) => { pick = p; }, rivals: () => W.rivals, siege: () => siege, launchSiege, endSiege, botSnap, snapNet, applyInbox, scene: () => scene,
     clear(x0, y0, x1, y1) { for (const p of props.slice()) if (p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1) { occ.delete(key(p.x, p.y)); props.splice(props.indexOf(p), 1); } explored.fill(1); repath(); }, setSel: (l) => { sel = null; selU = l; refresh(); },
     sim(sec, each) { for (let t = 0; t < sec; t += 0.1) { simulate(0.1); if (each && each() === false) return; } },
     reset(seed, keep) {

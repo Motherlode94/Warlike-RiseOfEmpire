@@ -116,3 +116,11 @@ button.chip.act { font: inherit; font-weight: 700; font-size: 13px; color: #1b16
 .slim .btn { min-height: 44px; padding: 6px 12px; }
 .btn.tech { align-items: flex-start; text-align: left; max-width: 100%; }
 #placeMsg .cost { display: inline-flex; vertical-align: middle; }
+
+/* autres joueurs : assaut */
+body.siege #build, body.siege #quest, body.siege #worldBtn, body.siege #place { display: none; }
+body.siege #panel { bottom: calc(14px + var(--sb)); }
+button.chip.act.danger { background: #8a2b1f; color: #fff; border-color: #ff8a73; }
+#netBox p { margin: 0 0 8px; font-size: 14px; line-height: 1.4; }
+#netBox input { flex: 1; min-width: 0; min-height: 48px; border-radius: 12px; border: 1px solid var(--line); background: #16221f; color: var(--text); padding: 0 12px; font: inherit; font-size: 16px; -webkit-user-select: text; user-select: text; }
+dialog { max-height: 92vh; overflow: auto; }

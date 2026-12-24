@@ -1,0 +1,9 @@
+# Configuration Cloudflare Pages : le site est la racine du dépôt, les fonctions sont dans functions/.
+name = "warlike-riseofempire"
+pages_build_output_dir = "."
+compatibility_date = "2026-12-01"
+
+# Stockage du jeu en ligne (fiches des royaumes, attaques en attente)
+[[kv_namespaces]]
+binding = "KV"
+id = "8e647e6395a14cafb3918cbad950476f"
