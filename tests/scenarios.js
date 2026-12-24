@@ -7,122 +7,215 @@
 const R = window.__roe, SEED = 424242;
 const S = () => R.S();
 const ok = (cond, msg) => { if (!cond) throw new Error(msg); };
-const total = () => Object.values(S().res).reduce((a, b) => a + b, 0);
-const inside = () => R.actors().filter((a) => R.occ().has(R.key(Math.round(a.x), Math.round(a.y)))).length;
+const vil = () => R.units().filter((u) => u.type === 'villageois');
+const near = (list, o) => list.slice().sort((a, b) => Math.hypot(a.x - o.x, a.y - o.y) - Math.hypot(b.x - o.x, b.y - o.y))[0];
+const trees = () => R.props().filter((p) => p.type === 'sapin' || p.type === 'chene');
 const rich = () => { for (const k in S().res) S().res[k] = 5000; };
+const inside = (list, soft) => list.filter((a) => { const o = R.occ().get(R.key(Math.round(a.x), Math.round(a.y))); return o && !(soft && o.kind === 'prop'); }).length;
+const army = (n, type, x, y) => R.spread(x, y, n).map((c) => R.spawn(type, c[0], c[1])); // sur des tuiles libres autour de (x, y)
+const closeReport = () => { const d = document.getElementById('report'); if (d.open) d.close(); };
+const fort = () => S().foe.b.find((b) => b.type === 'forteresse');
 
 const tests = [
-  ['Chantier : n\'avance pas tant qu\'aucun bâtisseur n\'est sur place', () => {
-    const b = R.place('ferme');
-    R.sim(0.2);
-    ok(b.left === R.B.ferme.time, 'le chantier a avancé sans bâtisseur');
-    R.sim(60);
-    ok(b.left === 0, 'le chantier n\'est pas terminé après 60 s (reste ' + b.left + ')');
-  }],
-  ['Bâtisseurs : deux chantiers à la fois, le troisième attend', () => {
-    const bs = ['ferme', 'scierie', 'maison'].map((t) => R.place(t));
-    R.sim(1);
-    const taken = bs.filter((b) => R.actors().some((a) => a.job === b.id)).length;
-    ok(R.builderCount() === 2 && taken === 2, taken + ' chantiers pris en charge au lieu de 2');
-    ok(bs.some((b) => b.left === b.total), 'le chantier en attente a quand même avancé');
-    R.sim(120);
-    ok(bs.every((b) => b.left === 0), 'tous les chantiers ne sont pas terminés après 120 s');
-  }],
-  ['Récolte : un villageois coupe l\'arbre désigné et rapporte le bois au donjon', () => {
-    const p = R.props().filter((x) => x.type === 'sapin' || x.type === 'chene').sort((a, b) => Math.hypot(a.x - 10.5, a.y - 10.5) - Math.hypot(b.x - 10.5, b.y - 10.5))[0];
-    const wood = S().res.wood, n = R.props().length;
-    p.mark = true; S().marks.push(R.key(p.x, p.y));
-    R.sim(2);
+  ['Villageois : il coupe du bois sur ordre et le rapporte au donjon', () => {
+    const v = vil()[0], p = near(trees(), v), wood = S().res.wood, amt = p.amt;
+    R.orderGather(v, p);
+    R.sim(3);
     ok(S().res.wood === wood, 'le bois est arrivé instantanément');
-    R.sim(90);
-    ok(R.props().length === n - 1, 'l\'arbre est toujours là');
-    ok(S().res.wood >= wood + 25, 'le bois n\'a pas été livré (' + wood + ' → ' + S().res.wood + ')');
+    R.sim(70);
+    ok(p.amt < amt, 'l\'arbre n\'a pas été entamé');
+    ok(S().res.wood >= wood + 10, 'aucun bois déposé au donjon (' + wood + ' → ' + S().res.wood + ')');
   }],
-  ['Charrettes : la production reste au bâtiment jusqu\'à la livraison', () => {
-    const b = R.place('ferme', true), food = S().res.food;
-    R.sim(8);
-    ok(R.stored(b) > 5, 'rien en réserve à la ferme');
-    ok(S().res.food < food + 8 * 0.3 + 1, 'la nourriture de la ferme est arrivée sans charrette');
+  ['Scierie : le bois est déposé au camp, puis livré par charrette', () => {
+    const p = trees().filter((t) => Math.hypot(t.x - 10, t.y - 10) > 6 && Math.hypot(t.x - 10, t.y - 10) < 9)[0];
+    const sc = R.place('scierie', true, [p.x, p.y]), v = vil()[0], wood = S().res.wood;
+    R.orderGather(v, p);
+    let seenStore = false;
+    R.sim(80, () => { if (R.stored(sc) >= 10) seenStore = true; });
+    ok(seenStore, 'rien n\'a été déposé à la scierie');
     R.sim(120);
-    ok(S().res.food > food + 128 * 0.3 + 40, 'aucune livraison en 2 min (' + Math.round(food) + ' → ' + Math.round(S().res.food) + ')');
+    ok(S().res.wood > wood + 10, 'la charrette n\'a rien livré au donjon');
   }],
-  ['Déplacements : personne ne traverse un bâtiment ni un arbre', () => {
-    ['maison', 'ferme', 'scierie', 'carriere', 'caserne', 'tour', 'maison', 'ferme'].forEach((t) => R.place(t, true));
+  ['Chantier : n\'avance qu\'avec un villageois sur place, plus vite à deux', () => {
+    const a = R.place('maison');
+    R.sim(5);
+    ok(a.left === R.B.maison.time, 'le chantier a avancé sans personne');
+    R.orderBuild([vil()[0]], a);
+    let t1 = 0; R.sim(90, () => { t1 += 0.1; return a.left > 0; });
+    ok(a.left === 0, 'la maison n\'est pas terminée');
+    const b = R.place('maison');
+    R.orderBuild(vil().slice(0, 2), b);
+    let t2 = 0; R.sim(90, () => { t2 += 0.1; return b.left > 0; });
+    ok(b.left === 0 && t2 < t1, 'deux villageois ne construisent pas plus vite (' + t1.toFixed(0) + ' s puis ' + t2.toFixed(0) + ' s)');
+  }],
+  ['Ferme : deux villageois la cultivent, le troisième est refusé', () => {
+    const f = R.place('ferme', true), v = vil();
+    ok(R.orderFarm(v[0], f) && R.orderFarm(v[1], f) && !R.orderFarm(v[2], f), 'la limite de 2 cultivateurs n\'est pas respectée');
+    R.sim(40);
+    ok(R.stored(f) > 5 || S().stat.farm > 5, 'la ferme ne produit rien');
+  }],
+  ['Donjon : former un villageois coûte de la nourriture et de la population', () => {
+    const food = S().res.food;
+    R.select(S().b[0]);
+    document.querySelector('#panel [data-act=train]').click();
+    ok(S().res.food === food - 50 && R.popUsed() === 4, 'coût ou population incorrects');
+    document.querySelector('#panel [data-act=train]').click(); document.querySelector('#panel [data-act=train]').click();
+    ok(R.popUsed() === 5, 'la limite de population (5) a été dépassée');
+    R.sim(25);
+    ok(vil().length === 5, 'les villageois formés ne sont pas apparus');
+  }],
+  ['Âges : l\'Âge des Seigneurs débloque le chevalier, les archers et la tour', () => {
+    rich(); const cas = R.place('caserne', true);
+    R.select(cas);
+    ok(document.querySelector('#panel [data-u=archer]').disabled, 'les archers sont disponibles dès le premier âge');
+    R.select(S().b[0]);
+    document.querySelector('#panel [data-act=age]').click();
+    R.sim(45);
+    ok(R.age() === 2, 'l\'âge n\'a pas changé');
+    ok(R.units().some((u) => u.type === 'chevalier'), 'le chevalier n\'est pas apparu');
+    R.select(cas);
+    ok(!document.querySelector('#panel [data-u=archer]').disabled, 'les archers restent verrouillés');
+    R.select(null);
+  }],
+  ['Déplacement : un groupe contourne les bâtiments et se répartit à l\'arrivée', () => {
+    ['maison', 'ferme', 'scierie', 'carriere', 'caserne', 'maison'].forEach((t) => R.place(t, true));
+    const g = army(6, 'lancier', 7, 12);
+    R.orderMove(g, 15, 11);
     let bad = 0;
-    R.sim(150, () => { bad += inside(); });
-    ok(bad === 0, bad + ' positions relevées sur une tuile occupée');
+    R.sim(40, () => { bad += inside(R.units()); });
+    ok(bad === 0, bad + ' positions relevées dans un bâtiment ou un arbre');
+    ok(g.every((u) => Math.hypot(u.x - 15, u.y - 11) < 3), 'le groupe n\'est pas arrivé');
+    ok(new Set(g.map((u) => R.key(u.x, u.y))).size === 6, 'les unités se sont empilées sur la même tuile');
   }],
-  ['Charrettes : orientées dans le sens de la marche', () => {
-    ['ferme', 'scierie', 'carriere', 'ferme'].forEach((t) => R.place(t, true));
-    const last = new Map(); let moved = 0, wrong = 0;
-    R.sim(150, () => {
-      for (const a of R.actors()) if (a.role === 'cart') {
+  ['Brouillard de guerre : la forteresse ennemie se découvre en explorant', () => {
+    const k = R.key(R.EC[0], R.EC[1]);
+    ok(R.explored()[k] === 0, 'la base ennemie est visible dès le départ');
+    ok(R.foes().length > 0 && R.foes().every((f) => R.visible()[R.key(Math.round(f.x), Math.round(f.y))] === 0), 'des ennemis sont visibles sans éclaireur');
+    const s = R.spawn('lancier', 13, 13);
+    R.orderMove([s], R.EC[0] - 3, R.EC[1] - 3);
+    R.sim(60, () => R.explored()[k] === 0);
+    ok(R.explored()[k] === 1, 'la forteresse n\'a pas été découverte');
+  }],
+  ['Combat : un soldat inactif engage l\'ennemi en vue', () => {
+    const s = R.spawn('lancier', 14, 12), f = R.addFoe('brigand', 17, 12, 'raid'), gold = S().res.gold;
+    R.sim(30, () => R.foes().includes(f));
+    ok(!R.foes().includes(f), 'le brigand est toujours en vie');
+    ok(S().res.gold === gold + 5 && R.units().includes(s), 'prime ou survie du lancier incorrecte');
+  }],
+  ['Raid : la troupe part de la forteresse ennemie et la défense la repousse', () => {
+    R.place('caserne', true); R.place('tour', true);
+    army(6, 'lancier', 12, 12); army(4, 'archer', 12, 14);
+    R.startRaid();
+    const raid = () => R.foes().filter((f) => f.mode === 'raid');
+    ok(raid().length === 3 && raid().every((f) => Math.hypot(f.x - R.EC[0], f.y - R.EC[1]) < 5), 'le raid ne part pas de la base ennemie');
+    let bad = 0;
+    R.sim(400, () => { bad += inside(raid(), true); return raid().length > 0; });
+    R.sim(0.5);
+    ok(raid().length === 0 && S().raid.rep === 1, 'le raid n\'a pas été repoussé');
+    ok(bad === 0, 'des assaillants ont traversé un bâtiment');
+  }],
+  ['Raid : sans défense, les bâtiments tombent ou le donjon est mis à sac', () => {
+    rich(); R.place('maison', true); R.place('maison', true);
+    const nb = S().b.length, before = S().res.gold;
+    S().raid.n = 8; R.startRaid();
+    R.sim(900, () => R.foes().some((f) => f.mode !== 'guard'));
+    R.sim(0.5);
+    ok(S().b.length < nb || S().res.gold < before, 'le raid n\'a causé aucun dégât');
+    ok(S().b[0].type === 'donjon' && S().raid.rep === 0, 'le donjon doit survivre et le raid ne pas compter comme repoussé');
+  }],
+  ['Raid : un convoi chargé est pillé', () => {
+    const b = R.place('ferme', true);
+    b.store = { food: 100 };
+    R.sim(30, () => !R.carts().some((c) => c.cargo));
+    const c = R.carts().find((x) => x.cargo);
+    ok(c, 'la charrette n\'a pas chargé');
+    R.addFoe('brigand', Math.round(c.x) + 2, Math.round(c.y), 'raid');
+    R.sim(10, () => !!c.cargo);
+    ok(!c.cargo, 'le convoi n\'a pas été attaqué');
+  }],
+  ['Base ennemie : détruire un camp, puis la forteresse, donne la victoire', () => {
+    const camps = S().foe.b.filter((b) => b.type === 'camp').length, gold = S().res.gold;
+    ok(camps >= 3, 'la base ennemie devrait compter au moins 3 camps');
+    const a = army(28, 'lancier', 18, 18).concat(army(6, 'catapulte', 18, 16));
+    R.orderAttack(a, S().foe.b.find((b) => b.type === 'camp'));
+    R.sim(120, () => S().foe.b.filter((b) => b.type === 'camp').length === camps);
+    ok(S().foe.b.filter((b) => b.type === 'camp').length === camps - 1 && S().res.gold >= gold + 60, 'le camp n\'est pas tombé');
+    R.orderAttack(R.units().filter((u) => u.type !== 'villageois'), fort());
+    R.sim(300, () => S().foe.b.length > 0);
+    closeReport();
+    ok(S().foe.b.length === 0 && S().foe.kills === 1 && R.foes().length === 0, 'la forteresse ennemie tient toujours');
+    ok(S().foe.deadUntil > Date.now(), 'le retour d\'un nouvel ennemi n\'est pas programmé');
+  }],
+  ['Marchand : il arrive, échange une ressource contre une autre, puis repart', () => {
+    rich(); R.spawnTrader();
+    R.sim(120, () => R.trader().state !== 'stay');
+    ok(R.trader().state === 'stay', 'le marchand n\'est pas arrivé au donjon');
+    const o = R.trader().offers[0], a = S().res[o.a], b = S().res[o.b];
+    ok(R.doTrade(o), 'échange refusé');
+    ok(S().res[o.a] === a - o.n && S().res[o.b] === b + o.m && o.left === 2, 'montants de l\'échange incorrects');
+    R.sim(300, () => !!R.trader());
+    ok(!R.trader(), 'le marchand n\'est jamais reparti');
+  }],
+  ['Expédition : le chevalier mène l\'armée sur la carte du monde et revient avec le butin', () => {
+    S().b[0].lvl = 2; army(10, 'lancier', 12, 12); army(6, 'archer', 12, 15);
+    R.sim(0.5);
+    ok(R.units().some((u) => u.type === 'chevalier'), 'pas de chevalier au deuxième âge');
+    const n = R.W().nodes.filter((x) => x.type === 'camp').sort((a, b) => a.base - b.base)[0], gold = S().res.gold;
+    R.pick({ lancier: 10, archer: 6, catapulte: 0, hero: true });
+    R.sendMarch(n);
+    ok(S().hero.away && R.armyCount('lancier') === 0 && !R.units().some((u) => u.type === 'chevalier'), 'l\'armée et le héros devraient être partis');
+    R.sim(200, () => S().w.marches.length > 0);
+    closeReport();
+    ok(S().w.wins === 1 && !S().hero.away, 'camp non détruit ou héros non rentré');
+    ok(R.armyCount('lancier') + R.armyCount('archer') > 0 && S().res.gold > gold, 'ni survivants ni butin au retour');
+  }],
+  ['Charrettes : orientées dans le sens de la marche, sans traverser d\'obstacle', () => {
+    const f = R.place('ferme', true, [17, 12]), v = vil();
+    R.orderFarm(v[0], f); R.orderFarm(v[1], f);
+    const last = new Map(); let moved = 0, wrong = 0, bad = 0;
+    R.sim(200, () => {
+      bad += inside(R.carts());
+      for (const a of R.carts()) {
         const p = last.get(a);
         if (p) { const dx = a.x - p[0], dy = a.y - p[1]; if (Math.abs(dx) + Math.abs(dy) > 0.02) { moved++; if ((Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 0 : 2) : (dy > 0 ? 1 : 3)) !== a.dir) wrong++; } }
         last.set(a, [a.x, a.y]);
       }
     });
-    ok(moved > 200, 'les charrettes ne roulent pas (' + moved + ' pas)');
-    ok(wrong <= moved * 0.03, wrong + ' pas sur ' + moved + ' avec une mauvaise orientation');
+    ok(moved > 60, 'la charrette ne roule pas (' + moved + ' pas)');
+    ok(wrong <= moved * 0.04 && bad === 0, wrong + ' pas mal orientés sur ' + moved + ', ' + bad + ' positions dans un obstacle');
   }],
-  ['Raid : soldats, tour et donjon repoussent les brigands', () => {
-    R.place('caserne', true); R.place('tour', true);
-    S().army.lancier = 6; S().army.archer = 4; R.sync();
-    R.startRaid();
-    ok(R.foes().length === 3, 'le premier raid devrait compter 3 brigands');
-    let bad = 0;
-    R.sim(240, () => { for (const f of R.foes()) { const o = R.occ().get(R.key(Math.round(f.x), Math.round(f.y))); if (o && o.kind !== 'prop') bad++; } return R.foes().length > 0; });
-    R.sim(0.3);
-    ok(R.foes().length === 0, 'le raid n\'est pas terminé');
-    ok(S().raid.rep === 1, 'le raid n\'a pas été compté comme repoussé');
-    ok(bad === 0, 'des brigands ont traversé un bâtiment');
+  ['Commandes : toucher sélectionne, toucher un arbre ordonne, le cadre prend le groupe', () => {
+    const v = vil()[0], z = R.cam.z;
+    let [sx, sy] = R.toScreen(v.x + v.ox, v.y + v.oy);
+    R.tap(sx, sy - 20 * z, false);
+    ok(R.sel().selU.length === 1 && R.sel().selU[0] === v, 'toucher le villageois ne le sélectionne pas');
+    const p = near(trees(), v);
+    [sx, sy] = R.toScreen(p.x, p.y);
+    R.tap(sx, sy, false);
+    ok(v.ord.k === 'gather' && v.ord.p === p, 'toucher un arbre ne lance pas la récolte');
+    R.selectBox({ x0: -5000, y0: -5000, x1: 5000, y1: 5000 });
+    ok(R.sel().selU.length === 3, 'le cadre ne prend pas les trois villageois');
+    const g = R.spread(12, 12, 20).find((c) => !R.occ().has(R.key(c[0] + 1, c[1] + 1))); // une tuile de sol nu, sans arbre juste devant
+    [sx, sy] = R.toScreen(g[0], g[1]);
+    ok(R.order(sx, sy, true) && vil().every((u) => u.ord.k === 'move'), 'l\'ordre de déplacement n\'est pas donné au groupe');
+    R.setSel([]);
   }],
-  ['Raid : sans défense, les brigands pillent le donjon puis repartent', () => {
-    rich(); S().raid.n = 6;
-    const before = total();
-    R.startRaid();
-    R.sim(300, () => R.foes().length > 0);
-    ok(R.foes().length === 0, 'les brigands ne sont jamais repartis');
-    ok(total() < before - 50 && S().raid.rep === 0, 'aucun pillage constaté');
+  ['Affichage : sélectionner marchand, bâtiment ennemi ou unités ne plante pas', () => {
+    R.spawnTrader(); R.select(R.trader()); R.draw();
+    R.select(fort()); R.draw();
+    R.setSel(vil()); R.draw();
+    R.setScene('world'); R.select(R.W().nodes[0]); R.draw(); R.setScene('home');
   }],
-  ['Raid : un convoi chargé peut être pillé', () => {
-    const b = R.place('ferme', true);
-    b.store = { food: 100 };
-    R.sim(20, () => !R.actors().some((a) => a.role === 'cart' && a.cargo));
-    const c = R.actors().find((a) => a.role === 'cart' && a.cargo);
-    ok(c, 'la charrette n\'a pas chargé');
-    S().raid.n = 3; R.startRaid();
-    for (const f of R.foes()) { f.x = c.x + 2; f.y = c.y; }
-    R.sim(10, () => !!c.cargo);
-    ok(!c.cargo, 'le convoi n\'a pas été attaqué');
-  }],
-  ['Marchand : il arrive, échange une ressource contre une autre, puis repart', () => {
-    rich(); R.spawnTrader();
-    R.sim(90, () => R.trader().state !== 'stay');
-    ok(R.trader().state === 'stay', 'le marchand n\'est pas arrivé au donjon');
-    const o = R.trader().offers[0], a = S().res[o.a], b = S().res[o.b];
-    ok(R.doTrade(o), 'échange refusé');
-    ok(S().res[o.a] === a - o.n && S().res[o.b] === b + o.m && o.left === 2, 'montants de l\'échange incorrects');
-    R.select(R.trader()); R.draw(); R.select(null);
-    R.sim(200, () => !!R.trader());
-    ok(!R.trader(), 'le marchand n\'est jamais reparti');
-  }],
-  ['Expédition : le chevalier mène l\'armée, victoire, butin et retour', () => {
-    S().b[0].lvl = 2; S().army.lancier = 10; S().army.archer = 6; R.sync();
-    ok(R.actors().some((a) => a.type === 'chevalier'), 'le chevalier n\'apparaît pas au donjon niveau 2');
-    const n = R.W().nodes.filter((x) => x.type === 'camp').sort((a, b) => a.base - b.base)[0], gold = S().res.gold;
-    R.pick({ lancier: 10, archer: 6, catapulte: 0, hero: true });
-    R.sendMarch(n);
-    ok(S().hero.away && S().army.lancier === 0 && !R.actors().some((a) => a.type === 'chevalier'), 'l\'armée et le héros devraient être partis');
-    R.sim(200, () => S().w.marches.length > 0);
-    document.getElementById('report').close();
-    ok(S().w.wins === 1, 'le camp n\'a pas été détruit');
-    ok(!S().hero.away && S().hero.xp + S().hero.lvl > 1, 'le héros n\'est pas rentré ou n\'a pas gagné d\'expérience');
-    ok(S().army.lancier + S().army.archer > 0 && S().res.gold > gold, 'ni survivants ni butin au retour');
-  }],
-  ['Sauvegarde : une partie de la version 0.1 se recharge', () => {
-    const old = R.migrate({ v: 1, seed: 1, res: { food: 1, wood: 1, stone: 1, gold: 1 }, b: [{ id: 1, type: 'donjon', x: 10, y: 10, lvl: 1, left: 0, q: [] }], nid: 2, gone: [], army: { lancier: 2, archer: 1 }, quest: 3 });
-    ok(old.army.catapulte === 0 && old.raid && old.w.marches && old.hero.lvl === 1 && Array.isArray(old.marks) && old.trade, 'champs manquants après migration');
+  ['Sauvegarde : unités, ordres, carte explorée et base ennemie sont conservés', () => {
+    const v = vil()[0], p = near(trees(), v);
+    R.orderGather(v, p); R.spawn('lancier', 12, 12);
+    R.sim(5);
+    const lit = R.explored().reduce((a, b) => a + b, 0), foeB = S().foe.b.length;
+    const snap = JSON.parse(JSON.stringify(R.snapshot()));
+    R.reset(0, snap);
+    ok(R.units().length === 4 && R.armyCount('lancier') === 1, 'les unités ne sont pas restaurées');
+    ok(R.units().some((u) => u.ord.k === 'gather'), 'l\'ordre de récolte est perdu');
+    ok(R.explored().reduce((a, b) => a + b, 0) >= lit && S().foe.b.length === foeB, 'carte explorée ou base ennemie perdue');
   }],
 ];
 
@@ -134,6 +227,7 @@ let pass = 0, html = '';
 for (const [name, fn] of tests) {
   let err = null;
   try { R.reset(SEED); fn(); } catch (e) { err = e; }
+  closeReport();
   if (!err) pass++;
   html += '<p style="margin:0 0 8px;color:' + (err ? '#ff8a73' : '#7fd26a') + '">' + (err ? '✗ ' : '✓ ') + name + (err ? '<br><small style="color:#eef3ee">' + String(err.message).replace(/</g, '&lt;') + '</small>' : '') + '</p>';
 }

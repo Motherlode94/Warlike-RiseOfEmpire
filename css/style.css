@@ -100,3 +100,17 @@ body.world #panel { bottom: calc(14px + var(--sb)); }
 button.chip { font: inherit; font-weight: 700; font-size: 13px; color: #1b1608; background: var(--gold); border-color: #14201c; pointer-events: auto; padding-left: 11px; min-height: 32px; }
 .btn.toggle.on { border-color: var(--gold); background: #4a4326; }
 #panel .cost span { align-items: center; }
+
+/* contrôle direct, âges */
+#boxBtn.on { background: var(--gold); color: #1b1608; border-color: #14201c; }
+body.world #boxBtn { display: none; }
+@media (pointer: fine) { #boxBtn { display: none; } }
+.chip.age { padding-left: 11px; color: var(--gold); font-size: 13px; }
+button.chip.act { font: inherit; font-weight: 700; font-size: 13px; color: #1b1608; background: var(--gold); border-color: #14201c; pointer-events: auto; padding-left: 11px; min-height: 32px; }
+#acts { display: flex; gap: 6px; }
+#acts[hidden], #acts button[hidden] { display: none; }
+#panel.units { padding: 8px 52px 8px 12px; }
+.slim { display: flex; align-items: center; gap: 10px; }
+.slim > div { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 15px; }
+.slim small { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.slim .btn { min-height: 44px; padding: 6px 12px; }

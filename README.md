@@ -4,7 +4,7 @@ Jeu de stratégie / gestion médiéval en vue 3/4 isométrique, **jouable unique
 
 Aucune dépendance, aucun build : HTML + Canvas 2D + JavaScript.
 
-État : **prototype 0.4**.
+État : **prototype 0.5**.
 
 ## Lancer
 
@@ -16,33 +16,37 @@ En local : servir le dossier avec n'importe quel serveur statique, par exemple `
 
 | | Android (tactile) | PC |
 | --- | --- | --- |
-| Déplacer la carte | glisser | glisser à la souris, flèches ou ZQSD |
+| Sélectionner une unité ou un bâtiment | toucher | clic gauche |
+| Sélectionner tout un type | toucher deux fois une unité | double clic |
+| Sélectionner un groupe | bouton cadre, puis glisser | glisser avec le bouton gauche |
+| Donner un ordre à la sélection | toucher la cible | clic droit sur la cible |
+| Déplacer la carte | glisser | glisser avec le bouton droit, flèches ou ZQSD |
 | Zoomer | pincer | molette, `+` / `-` |
-| Sélectionner | toucher | clic |
-| Fermer, annuler | bouton × | Échap |
+| Désélectionner | bouton × | Échap ou clic dans le vide |
 | Carte du monde | bouton carte en haut à droite | touche `M` |
 
-## Ce qui est jouable
+La cible décide de l'ordre : le sol pour avancer, un arbre, un rocher, un filon d'or ou des baies pour récolter, une ferme pour la cultiver, un chantier pour construire, un ennemi ou un de ses bâtiments pour attaquer.
 
-- Royaume isométrique 22 × 22 généré aléatoirement : forêts, rochers, village autour du donjon.
-- Quatre ressources (nourriture, bois, pierre, or) et une population limitée par les logements.
-- Construction, amélioration jusqu'au niveau 5, démolition : maison, ferme, scierie, carrière, caserne, tour de guet.
-- **Chaque personnage a un métier** :
-  - les **bâtisseurs** vont sur les chantiers ; un chantier n'avance que s'il y en a un sur place, et leur nombre (2 au départ, +1 par niveau du donjon) limite les chantiers simultanés ;
-  - les **villageois** coupent les arbres et minent les rochers qu'on leur désigne, puis rapportent le tout au donjon ;
-  - les **charrettes** chargent la production des fermes, scieries et carrières et la livrent au donjon : rien n'entre en stock sans livraison ;
-  - le **marchand** passe régulièrement et échange une ressource contre une autre ;
-  - le **chevalier**, débloqué au donjon niveau 2, est un héros qui mène les expéditions, donne un bonus de dégâts et gagne des niveaux.
-- **Raids** : des brigands attaquent le royaume, pillent le donjon et les convois chargés ; soldats, tours et donjon les combattent en temps réel.
+## Principes de jeu
+
+Le jeu reprend les bases des grands jeux de stratégie temps réel médiévaux, dans un royaume persistant.
+
+- **Unités commandées directement.** On démarre avec un donjon et trois villageois.
+- **Villageois** : ils récoltent le bois, la pierre, l'or et les baies, cultivent les fermes (2 par ferme) et bâtissent. Ils rapportent leur charge au dépôt le plus proche : scierie pour le bois, carrière pour la pierre et l'or, donjon pour tout. Un chantier n'avance qu'avec un villageois sur place, plus vite à plusieurs.
+- **Charrettes** : chaque scierie, carrière et ferme a la sienne, qui livre au donjon ce qui y est entreposé.
+- **Quatre âges** : Pionniers, Seigneurs, Forteresses, Empire. On les franchit au donjon ; ils débloquent la tour de guet, les archers et le chevalier, puis les catapultes.
+- **Brouillard de guerre** : la carte se découvre avec les unités ; on ne voit les ennemis que là où l'on a des yeux.
+- **Civilisation ennemie sur la même carte** : une forteresse et ses camps à l'autre bout du royaume, une garnison qui se renforce, des raids qui partent de là pour attaquer vos bâtiments et vos convois. Détruire la forteresse fait tomber toute la base ; un ennemi plus fort revient un quart d'heure plus tard.
+- **Armée** : lanciers, archers, catapultes (efficaces contre les bâtiments) et le chevalier, héros qui gagne des niveaux.
 - **Carte du monde** : camps de brigands et Forteresse noire à attaquer en expédition, avec choix des troupes, rapport de bataille et butin.
-- Tous les personnages contournent bâtiments et arbres ; les charrettes s'orientent dans le sens de la marche.
-- Onze objectifs guidés, couleur de faction au choix, sauvegarde automatique dans le navigateur, production pendant l'absence (1 h max).
+- **Marchand itinérant** : il passe régulièrement près du donjon et échange une ressource contre une autre.
+- Douze objectifs guidés, couleur de faction au choix, sauvegarde automatique dans le navigateur. Pendant l'absence, chantiers, âges, formations et expéditions continuent (1 h max).
 
-Pas encore fait : autres joueurs et alliances, recherche, son.
+Pas encore fait : autres joueurs et alliances, recherches et améliorations d'unités, murs, son.
 
 ## Tests
 
-Ouvrir `index.html?test` (en ligne : https://warlike-riseofempire.pages.dev/?test). La page rejoue douze scénarios en accéléré sur une carte fixe et affiche « N scénarios réussis sur N ». Les scénarios sont dans `tests/scenarios.js`.
+Ouvrir `index.html?test` (en ligne : https://warlike-riseofempire.pages.dev/?test). La page rejoue dix-neuf scénarios en accéléré sur une carte fixe et affiche « N scénarios réussis sur N ». Les scénarios sont dans `tests/scenarios.js`.
 
 ## Organisation
 
@@ -50,7 +54,7 @@ Ouvrir `index.html?test` (en ligne : https://warlike-riseofempire.pages.dev/?tes
 index.html            la page du jeu
 css/style.css         l'interface
 js/game.js            le jeu (canvas 2D + interface DOM)
-assets/sprites/       37 sprites SVG, assets/manifest.json les décrit
+assets/sprites/       39 sprites SVG, assets/manifest.json les décrit
 tests/scenarios.js    scénarios de non-régression (index.html?test)
 tools/gen_assets.py   générateur des sprites isométriques
 ```
@@ -63,7 +67,7 @@ tools/gen_assets.py   générateur des sprites isométriques
 | Ennemis et monde | brigand, brute, camp de brigands, forteresse noire (2 × 2), montagne |
 | Véhicules | charrette à bras et chariot bâché (vues de face et de dos), catapulte, bélier |
 | Bâtiments | donjon (2 × 2), maison, ferme, scierie, carrière, caserne, tour de guet, chantier |
-| Props | sapin, chêne, rocher, tas de bois, tas de pierre, caisse, tonneau, coffre d'or, puits, feu de camp, bannière, clôture |
+| Props | sapin, chêne, rocher, filon d'or, buisson à baies, tas de bois, tas de pierre, caisse, tonneau, coffre d'or, puits, feu de camp, bannière, clôture |
 
 - Projection 2:1, tuile de 128 × 64 px, contour 3 px, aplats sans dégradé.
 - La couleur de faction `#c8452f` est remplacée à la volée par le jeu.

@@ -411,6 +411,28 @@
    "ax": 96,
    "ay": 160,
    "size": 1
+  },
+  "filon": {
+   "file": "filon.svg",
+   "cat": "props",
+   "name": "Filon d'or",
+   "role": "Or",
+   "w": 128,
+   "h": 160,
+   "ax": 64,
+   "ay": 120,
+   "size": 1
+  },
+  "baies": {
+   "file": "baies.svg",
+   "cat": "props",
+   "name": "Buisson à baies",
+   "role": "Nourriture",
+   "w": 128,
+   "h": 160,
+   "ax": 64,
+   "ay": 120,
+   "size": 1
   }
  }
 }

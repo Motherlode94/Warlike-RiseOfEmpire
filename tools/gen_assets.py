@@ -645,6 +645,29 @@ def montagne():
     return s
 
 
+def filon():
+    s = Pr()
+    s.ground(-22, -22, 26, 26, 0.22)
+    s.rock(-4, -4, 20, 22, '#7a7368', 12)
+    s.rock(14, 12, 10, 9, '#7a7368', 4)
+    s.sw = 1.5
+    for (x, y, z, r) in ((-12, 8, 12, 7), (3, 12, 8, 6.5), (8, -2, 19, 6), (16, 18, 6, 5), (-3, -6, 23, 5.5)):
+        s.rock(x, y, r, r * 0.9, GOLD, int(x + 30), z)
+    return s
+
+
+def baies():
+    s = Pr()
+    s.ground(-18, -18, 20, 20, 0.22)
+    s.circle2(-10, 4, 10, 12, LEAF, 0.85)
+    s.circle2(10, -4, 11, 13, LEAF, 0.85)
+    s.circle2(0, 2, 16, 16, LEAF)
+    for (x, y, z) in ((-8, 6, 14), (2, 8, 20), (8, 0, 12), (-2, 2, 26), (12, 6, 16), (-12, 10, 8)):
+        cx, cy = s.P(x, y, z)
+        s.raw('<circle cx="%g" cy="%g" r="3.6" fill="#b8324a" stroke="%s" stroke-width="1.5"/>' % (cx, cy, INK))
+    return s
+
+
 CATALOG = [
     # id, fonction, categorie, nom, role, ancre (ox, oy), emprise en tuiles
     ('donjon', donjon, 'batiments', 'Donjon', 'Centre de l\'empire · 2 × 2 tuiles', 2),
@@ -676,6 +699,8 @@ CATALOG = [
     ('banniere', banniere, 'props', 'Bannière', 'Marqueur de faction', 1),
     ('cloture', cloture, 'props', 'Clôture', 'Délimitation', 1),
     ('montagne', montagne, 'props', 'Montagne', 'Relief de la carte du monde', 1),
+    ('filon', filon, 'props', 'Filon d\'or', 'Or', 1),
+    ('baies', baies, 'props', 'Buisson à baies', 'Nourriture', 1),
 ]
 
 PERSOS = [
