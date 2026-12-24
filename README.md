@@ -24,7 +24,10 @@ Pas encore fait : autres joueurs et alliances, héros, recherche, son.
 
 ## Version web
 
-Le dossier `www/` est un site statique sans dépendance : n'importe quel hébergement convient (Cloudflare Pages, GitHub Pages…), avec `www` comme dossier à publier et aucune commande de build.
+Le dossier `www/` est un site statique sans dépendance, sans commande de build. Deux façons de l'héberger (Cloudflare Pages, GitHub Pages…) :
+
+- publier le dossier `www` (réglage « Build output directory » = `www` sur Cloudflare Pages) : le jeu est à la racine du site ;
+- publier la racine du dépôt : le fichier `index.html` de la racine redirige vers `www/`.
 
 ```bash
 npm run serve        # en local, puis ouvrir http://localhost:8080
