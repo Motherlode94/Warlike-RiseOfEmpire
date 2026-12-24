@@ -1,0 +1,11 @@
+{
+  "name": "Warlike – Rise of Empire",
+  "short_name": "Rise of Empire",
+  "start_url": "./index.html",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#16221f",
+  "theme_color": "#16221f",
+  "lang": "fr",
+  "icons": [{ "src": "assets/sprites/banniere.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

@@ -1,6 +1,6 @@
 # Warlike – Rise of Empire
 
-Jeu de stratégie / gestion médiéval en vue 3/4 isométrique pour **Android**.
+Jeu de stratégie / gestion médiéval en vue 3/4 isométrique, pensé pour l'écran tactile : il tourne dans le navigateur et en application Android.
 
 État : **prototype 0.3** jouable.
 
@@ -22,9 +22,18 @@ Jeu de stratégie / gestion médiéval en vue 3/4 isométrique pour **Android**.
 
 Pas encore fait : autres joueurs et alliances, héros, recherche, son.
 
-## Android
+## Version web
 
-Le jeu est une application Android. Le projet natif est dans `android/` ; l'interface et la logique (`www/`) tournent dans la WebView de l'application grâce à [Capacitor](https://capacitorjs.com).
+Le dossier `www/` est un site statique sans dépendance : n'importe quel hébergement convient (Cloudflare Pages, GitHub Pages…), avec `www` comme dossier à publier et aucune commande de build.
+
+```bash
+npm run serve        # en local, puis ouvrir http://localhost:8080
+npm run single       # produit dist/rise-of-empire.html, un fichier unique autonome
+```
+
+## Version Android
+
+Le projet natif est dans `android/` ; le même dossier `www/` tourne dans la WebView de l'application grâce à [Capacitor](https://capacitorjs.com).
 
 ```bash
 npm ci
@@ -39,10 +48,6 @@ Prérequis : Node 20+, JDK 21, Android Studio. Android 6.0 (API 23) minimum.
 - Le workflow `.github/workflows/android.yml` construit un APK de debug à chaque push sur `main` et à chaque pull request ; il se télécharge dans l'onglet Actions (artefact `rise-of-empire-debug-apk`).
 
 Reste à faire avant une publication : icône et écran de lancement définitifs, signature de l'APK de release, fiche Play Store.
-
-### Aperçu sans compiler
-
-Pour itérer vite sur le jeu pendant le développement, `npm run serve` sert `www/` sur http://localhost:8080 et `npm run single` produit `dist/rise-of-empire.html`. Ce ne sont que des outils de test : le produit est l'application Android.
 
 ## Assets
 
@@ -68,6 +73,6 @@ android/                             projet Android natif (Capacitor)
 www/index.html, style.css, game.js   le jeu (canvas 2D + interface DOM)
 www/assets/                          sprites et manifeste
 tools/gen_assets.py                  générateur de sprites isométriques
-tools/build_single.py                aperçu de développement en un seul fichier
+tools/build_single.py                build en un seul fichier HTML
 capacitor.config.json                configuration de l'app Android
 ```
