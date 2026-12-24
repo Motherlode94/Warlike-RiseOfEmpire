@@ -17,7 +17,7 @@ const json = (d, s) => Response.json(d, { status: s, headers: { 'cache-control':
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
-    if (req.method === 'GET' && url.pathname === '/') return json({ service: 'warlike-riseofempire-runtime', phase: env.PHASE || 'experimental' }, 200);
+    if (req.method === 'GET' && url.pathname === '/') return json({ service: 'warlike-riseofempire-runtime', phase: env.PHASE || 'experimental', version: (env.VERSION && (env.VERSION.id || env.VERSION.tag)) || 'locale' }, 200); // la version n'est pas un secret : elle permet de constater un redéploiement
     if (req.method === 'GET' && url.pathname === '/diag') return new Response(PAGE, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex', 'content-security-policy': "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'" } });
     if (req.method === 'GET' && url.pathname === '/diag/certif.js') return new Response(CERTIF, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' } });
     if (req.method !== 'POST' || !url.pathname.startsWith('/diag/')) return json({ error: 'introuvable' }, 404);
