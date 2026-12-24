@@ -1,1 +1,0 @@
-{ "name": "roe-04f-prototype", "private": true, "type": "module", "description": "Prototype hors production : verrou atomique des royaumes dans un Durable Object. npm install puis npm test.", "scripts": { "test": "node test.mjs" }, "devDependencies": { "miniflare": "^4.20260730.0" } }

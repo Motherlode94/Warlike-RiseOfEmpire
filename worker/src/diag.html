@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Rise of Empire · diagnostic du Worker</title>
+<style>
+body{margin:0;background:#101a17;color:#eef3ee;font:16px/1.5 system-ui,sans-serif;padding:16px;max-width:900px}
+h1{font-size:20px;margin:0 0 4px} p{margin:0 0 12px;color:#b7c9bf}
+input{width:100%;box-sizing:border-box;min-height:48px;border-radius:10px;border:1px solid #31443f;background:#16221f;color:#eef3ee;padding:0 12px;font:inherit}
+button{min-height:48px;border-radius:10px;border:1px solid #31443f;background:#e8b93a;color:#1b1608;font:inherit;font-weight:700;padding:0 16px;margin:10px 8px 0 0}
+button.g{background:#1e2e2a;color:#eef3ee} button:disabled{opacity:.5}
+pre{white-space:pre-wrap;word-break:break-word;background:#16221f;border:1px solid #31443f;border-radius:10px;padding:12px;margin-top:14px;font:13px/1.5 ui-monospace,monospace}
+</style></head><body>
+<h1>Rise of Empire · diagnostic du Worker</h1>
+<p>Phase expérimentale : royaumes d'essai seulement. Le jeton reste dans cette page, il n'est ni enregistré ni affiché dans le rapport.</p>
+<label for="tok">Jeton de diagnostic</label>
+<input id="tok" type="password" autocomplete="off" spellcheck="false">
+<div><button id="run">Lancer la certification</button><button id="ping" class="g">État</button><button id="wipe" class="g">Vider les royaumes d'essai</button><button id="copy" class="g" disabled>Copier le rapport</button></div>
+<pre id="out" aria-live="polite">En attente.</pre>
+<script type="module">
+const $ = (i) => document.getElementById(i), out = $('out'); let report = '';
+const call = async (op, body, tok) => {
+  const t0 = performance.now();
+  try {
+    const r = await fetch('/diag/' + op, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + (tok === undefined ? $('tok').value : tok) }, body: JSON.stringify(body || {}) });
+    const d = await r.json().catch(() => ({})); return { status: r.status, ms: performance.now() - t0, ...d };
+  } catch (e) { return { status: 0, ms: performance.now() - t0, error: String(e.message) }; }
+};
+const busy = (b) => { for (const k of ['run', 'ping', 'wipe']) $(k).disabled = b; };
+$('run').onclick = async () => {
+  busy(true); $('copy').disabled = true; out.textContent = 'Certification en cours…\n';
+  try {
+    const m = await import('/diag/certif.js');
+    const rep = await m.certifier(call, (t) => { out.textContent += t + '\n'; });
+    report = m.texte(rep); out.textContent = report; $('copy').disabled = false;
+  } catch (e) { out.textContent += '\nErreur : ' + e.message; }
+  busy(false);
+};
+$('ping').onclick = async () => { const r = await call('ping', {}); out.textContent = r.status === 200 ? 'Stockage : ' + r.royaumes + ' royaumes d\'essai, ' + r.sessions + ' sessions, ' + r.livre + ' lignes au grand livre.' : 'Refus ' + r.status + ' : ' + (r.error || ''); };
+$('wipe').onclick = async () => { const r = await call('vider', {}); out.textContent = r.status === 200 ? 'Royaumes d\'essai effacés.' : 'Refus ' + r.status + ' : ' + (r.error || ''); };
+$('copy').onclick = async () => { try { await navigator.clipboard.writeText(report); $('copy').textContent = 'Copié'; } catch (e) { const s = getSelection(), g = document.createRange(); g.selectNodeContents(out); s.removeAllRanges(); s.addRange(g); } };
+</script></body></html>

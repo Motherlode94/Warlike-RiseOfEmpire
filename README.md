@@ -116,3 +116,7 @@ La partie est rangée dans le stockage du navigateur. Toute sauvegarde lue est r
 | Rejeu des assauts : résultats identiques au corpus, temps de calcul et temps écoulé | `node tests/replay.test.mjs` |
 | Moteur serveur à jour | `node tools/build_engine.mjs --check` |
 | Jeu complet en local, service compris | `node tools/serve.mjs` puis http://localhost:8765 |
+
+## Worker expérimental
+
+`worker/` contient `warlike-riseofempire-runtime`, un service d'assauts à part du site, en phase d'essai : verrou atomique des royaumes et transactions dans un Durable Object à stockage SQLite, avec le même moteur que le jeu. Le site ne l'appelle pas encore. Voir `worker/README.md`.

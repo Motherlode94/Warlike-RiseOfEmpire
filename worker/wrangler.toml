@@ -1,0 +1,28 @@
+# Warlike – Rise of Empire · service d'assauts expérimental (Durable Object à stockage SQLite)
+# Déployé à part du site : le site Cloudflare Pages et ses fonctions ne dépendent pas de ce Worker.
+# Aucun secret ici : le jeton de diagnostic se saisit dans Cloudflare (secret DIAG_TOKEN), jamais dans le dépôt.
+name = "warlike-riseofempire-runtime"
+main = "src/index.mjs"
+compatibility_date = "2026-11-01"
+workers_dev = true
+preview_urls = false
+
+[[durable_objects.bindings]]
+name = "MONDE"
+class_name = "Monde"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Monde"]
+
+[vars]
+PHASE = "experimental" # royaumes d'essai seulement, aucune donnée de joueur
+
+[observability]
+enabled = true # journaux d'exécution : c'est là que se lit le temps de calcul réel de chaque requête
+
+# fichiers importés comme texte : la page et le script de diagnostic, et le corpus de référence
+[[rules]]
+type = "Text"
+globs = ["**/*.html", "**/certif.js", "**/*.json"]
+fallthrough = true
