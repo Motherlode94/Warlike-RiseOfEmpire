@@ -44,9 +44,17 @@ export class Monde extends DurableObject {
       CREATE TABLE IF NOT EXISTS eco (n INTEGER PRIMARY KEY AUTOINCREMENT, royaume TEXT NOT NULL, quand INTEGER NOT NULL, version INTEGER NOT NULL, appareil TEXT, op TEXT NOT NULL, delta TEXT NOT NULL, solde TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS eco_royaume ON eco (royaume, n);
       CREATE TABLE IF NOT EXISTS joueur (id TEXT PRIMARY KEY, nom TEXT NOT NULL, jeton_sha TEXT NOT NULL, fiche TEXT NOT NULL, empreinte TEXT NOT NULL, origine TEXT NOT NULL, migre_le INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS eco_lot (royaume TEXT NOT NULL, lot TEXT NOT NULL, version INTEGER NOT NULL, quand INTEGER NOT NULL, reponse TEXT NOT NULL, PRIMARY KEY (royaume, lot));
       CREATE TABLE IF NOT EXISTS meta (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS livre (sid TEXT PRIMARY KEY, cible TEXT NOT NULL, attaquant TEXT NOT NULL, etoiles INTEGER NOT NULL, butin TEXT NOT NULL, quand INTEGER NOT NULL);`);
   }
+  // Identité et âge du stockage : écrits une seule fois, jamais effacés. Si le stockage était recréé, « ne_le » changerait.
+  naissance() {
+    let m = this.one('SELECT valeur FROM meta WHERE cle = ?', 'naissance');
+    if (!m) { this.sql.exec('INSERT INTO meta (cle, valeur) VALUES (?, ?)', 'naissance', JSON.stringify({ ne_le: Date.now(), germe: crypto.randomUUID() })); m = this.one('SELECT valeur FROM meta WHERE cle = ?', 'naissance'); }
+    return JSON.parse(m.valeur);
+  }
+  version() { const v = this.env.VERSION; return (v && (v.id || v.tag)) || 'locale'; }
   one(q, ...a) { return this.sql.exec(q, ...a).toArray()[0] || null; }
   tx(fn) { return this.ctx.storage.transactionSync(fn); }
 
@@ -54,15 +62,24 @@ export class Monde extends DurableObject {
   async fetch(req) {
     let b; try { b = await req.json(); } catch (e) { return out({ error: 'requête illisible' }, 400); }
     const op = new URL(req.url).pathname.replace(/^\/diag\//, ''), now = Number.isFinite(b.now) ? b.now : Date.now();
-    if (op === 'ping') return out({ ok: true, phase: 'experimental', royaumes: this.one('SELECT COUNT(*) n FROM royaume').n, officiels: this.one('SELECT COUNT(*) n FROM officiel').n, eco: this.one('SELECT COUNT(*) n FROM eco').n, sessions: this.one('SELECT COUNT(*) n FROM session').n, livre: this.one('SELECT COUNT(*) n FROM livre').n });
-    if (op === 'vider') { this.sql.exec('DELETE FROM livre; DELETE FROM session; DELETE FROM royaume; DELETE FROM officiel; DELETE FROM eco;'); return out({ ok: true }); }
-    if (op === 'marque') { // repère laissé par une certification, relu par la suivante : prouve que le stockage a survécu à un redéploiement
-      if (b.poser) { this.sql.exec('INSERT INTO meta (cle, valeur) VALUES (?, ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur', 'marque', JSON.stringify(b.poser).slice(0, 2000)); return out({ ok: true }); }
-      const m = this.one('SELECT valeur FROM meta WHERE cle = ?', 'marque'); return out({ marque: m ? JSON.parse(m.valeur) : null });
+    if (op === 'ping') { const n = this.naissance(); return out({ ok: true, phase: 'experimental', objet: this.ctx.id.toString(), nom_objet: 'monde-essai', stockage_ne_le: n.ne_le, germe: n.germe, version: this.version(), lots: this.one('SELECT COUNT(*) n FROM eco_lot').n, royaumes: this.one('SELECT COUNT(*) n FROM royaume').n, officiels: this.one('SELECT COUNT(*) n FROM officiel').n, eco: this.one('SELECT COUNT(*) n FROM eco').n, sessions: this.one('SELECT COUNT(*) n FROM session').n, livre: this.one('SELECT COUNT(*) n FROM livre').n }); }
+    if (op === 'vider') { // purge des royaumes d'essai, sur demande explicite ; la table meta (naissance, marqueur) n'est jamais effacée
+      if (b.confirmer !== true) return out({ error: 'purge non confirmée' }, 400);
+      this.sql.exec('DELETE FROM livre; DELETE FROM session; DELETE FROM royaume; DELETE FROM officiel; DELETE FROM eco; DELETE FROM eco_lot;'); return out({ ok: true });
+    }
+    if (op === 'marque/poser') { // marqueur de persistance : un jeton unique, daté, avec la version du Worker qui l'a posé
+      const m = { jeton: crypto.randomUUID(), pose_le: Date.now(), version: this.version(), germe: this.naissance().germe };
+      this.sql.exec('INSERT INTO meta (cle, valeur) VALUES (?, ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur', 'marqueur', JSON.stringify(m));
+      return out({ marqueur: m });
+    }
+    if (op === 'marque/lire') { // présent après un redéploiement = le stockage a survécu ; la version dit s'il y a bien eu redéploiement
+      const r = this.one('SELECT valeur FROM meta WHERE cle = ?', 'marqueur'), m = r ? JSON.parse(r.valeur) : null, n = this.naissance();
+      return out({ marqueur: m, version: this.version(), germe: n.germe, stockage_ne_le: n.ne_le, redeploye: !!m && m.version !== this.version(), meme_stockage: !!m && m.germe === n.germe });
     }
     if (op.startsWith('migration/')) return this.migration(op.slice(10), b, now);
     if (op.startsWith('eco/')) { try { return await this.economie(op.slice(4), b, now); } catch (e) { if (e instanceof Refus) return out({ error: 'commande ' + (e.i + 1) + ' refusée : ' + e.refus, commande: e.i }, 400); throw e; } }
-    if (op === 'peupler') { // crée des royaumes d'essai tenus par le moteur
+    if (op === 'peupler') { // (ré)initialise seulement les royaumes d'essai du préfixe donné
+      // crée des royaumes d'essai tenus par le moteur
       const R = await getEngine(), n = int(b.n, 1, 120), lvl = int(b.niveau || 2, 1, 4), pre = typeof b.prefixe === 'string' && /^[a-z0-9]{1,12}$/.test(b.prefixe) ? b.prefixe : 'r';
       this.tx(() => { for (let i = 0; i < n; i++) { const s = R.botSnap(lvl); delete s.soft; s.res = { food: 4000, wood: 4000, stone: 4000, gold: 4000 }; s.age = 3;
         this.sql.exec('INSERT INTO royaume (id, snap, age) VALUES (?, ?, 3) ON CONFLICT(id) DO UPDATE SET snap = excluded.snap, bouclier = 0, trophees = 0, verrou_sid = NULL, verrou_fin = 0', 'test-' + pre + '-' + i, JSON.stringify(s)); } });
@@ -141,7 +158,10 @@ export class Monde extends DurableObject {
       if (op === 'commandes') {
         // b.v : version que l'appareil croit courante. Si un autre appareil a écrit entre-temps, tout le lot est refusé
         // et l'état officiel est renvoyé : le serveur tranche, l'appareil en retard se recale. Un lot rejoué tombe dans le même cas.
-        if (!Number.isInteger(b.v) || b.v !== s.v) { if (muris.length) this.enregistrer(b.id, s, now, b.appareil, muris); return out({ error: 'état dépassé : un autre appareil a joué, ou ce lot a déjà été pris en compte', etat: s }, 409); }
+        if (typeof b.lot !== 'string' || !/^[a-z0-9-]{8,40}$/.test(b.lot)) return out({ error: 'identifiant de lot absent ou mal formé' }, 400);
+        const deja = this.one('SELECT reponse FROM eco_lot WHERE royaume = ? AND lot = ?', b.id, b.lot);
+        if (deja) return out({ ...JSON.parse(deja.reponse), rejoue: true }); // lot déjà pris en compte (réponse perdue, renvoi) : même réponse, aucun nouvel effet
+        if (!Number.isInteger(b.v) || b.v !== s.v) { if (muris.length) this.enregistrer(b.id, s, now, b.appareil, muris); return out({ error: 'état dépassé : un autre appareil a joué entre-temps', conflit: true, etat: s }, 409); }
         if (!Array.isArray(b.cmds) || !b.cmds.length || b.cmds.length > 60) return out({ error: 'lot de commandes illisible' }, 400);
         const effets = muris.slice();
         for (let i = 0; i < b.cmds.length; i++) { // tout ou rien : au premier refus, la transaction entière est abandonnée
@@ -150,7 +170,10 @@ export class Monde extends DurableObject {
           effets.push(e);
         }
         this.enregistrer(b.id, s, now, b.appareil, effets);
-        return out({ etat: s, effets: effets.map((e) => ({ op: e.op, delta: e.delta || {} })) });
+        const rep = { etat: s, effets: effets.map((e) => ({ op: e.op, delta: e.delta || {} })), lot: b.lot };
+        this.sql.exec('INSERT INTO eco_lot (royaume, lot, version, quand, reponse) VALUES (?, ?, ?, ?, ?)', b.id, b.lot, s.v, now, JSON.stringify(rep));
+        this.sql.exec('DELETE FROM eco_lot WHERE royaume = ? AND version <= ?', b.id, s.v - 50); // on garde les cinquante derniers lots
+        return out(rep);
       }
       return out({ error: 'route inconnue' }, 404);
     });

@@ -32,3 +32,7 @@ fallthrough = true
 [[kv_namespaces]]
 binding = "KV"
 id = "8e647e6395a14cafb3918cbad950476f"
+
+# Identifiant de la version déployée : sert au marqueur de persistance à prouver qu'un redéploiement a eu lieu.
+[version_metadata]
+binding = "VERSION"

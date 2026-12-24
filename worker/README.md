@@ -34,6 +34,30 @@ Ce Worker est indépendant du site : le site Cloudflare Pages et ses fonctions n
 
 Sans le secret `DIAG_TOKEN` (24 caractères au moins), toutes les opérations répondent 503. Le jeton se saisit dans Cloudflare, jamais dans le dépôt.
 
+## Certification
+
+La suite (`src/certif.js`) est découpée en scénarios indépendants. Chaque passage crée ses propres royaumes d'essai sous un préfixe unique et ne supprime rien. Une exception dans un scénario est capturée et notée ; les autres continuent. Chaque contrôle échoué affiche ce qui était attendu et ce qui a été obtenu. La page permet de relancer seulement les scénarios échoués.
+
+Les réponses du Worker sont validées avant d'être lues : une réponse sans état officiel donne « réponse inattendue du Worker », avec le statut et le message reçus.
+
+### Vérifier la persistance après un redéploiement
+
+1. Sur `/diag`, cliquer **Poser un marqueur** : un jeton unique est écrit dans le stockage, avec la version du Worker qui l'a posé.
+2. Redéployer le Worker (nouvel envoi sur `main`, ou nouvelle exécution du déploiement dans Cloudflare).
+3. Cliquer **Vérifier le marqueur**. La persistance est confirmée si le jeton est retrouvé, dans le même stockage, par une version différente du Worker.
+
+Le marqueur et le repère d'identité du stockage vivent dans une table que la purge ne touche jamais. La purge elle-même n'existe que derrière le bouton, avec confirmation.
+
+### Lots de commandes et appareils multiples
+
+Chaque lot porte un identifiant choisi par l'appareil et la version d'état qu'il croit courante.
+
+| Cas | Réponse du serveur |
+| --- | --- |
+| Version à jour | 200, nouvel état officiel |
+| Un autre appareil a joué entre-temps | 409 avec `conflit: true` et l'état officiel ; l'appareil se recale puis renvoie sa propre commande |
+| Même lot renvoyé (réponse perdue, navigateur fermé, autre appareil) | 200, la réponse d'origine, marquée `rejoue: true`, sans nouvel effet |
+
 ## Économie autoritaire (ROE.04h, en essai)
 
 Le navigateur envoie des commandes, le serveur valide et garde l'état officiel (`src/economie.mjs`). Les coûts, durées, âges et plafonds viennent du moteur du jeu, pas d'une copie.
