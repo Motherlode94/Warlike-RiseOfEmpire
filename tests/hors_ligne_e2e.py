@@ -30,6 +30,17 @@ async def main():
         verifie('cent heures d\'absence : plafonné à huit heures (+1080 de bois)', round(r1['wood'] - r0['wood']) == 1080 and '8 h 00' in note, [r0, r1, note])
         await c.close()
 
+        print('Capacité de stockage à l\'écran (PC, téléphone, tablette)')
+        for nom, profil in (('PC', None), ('téléphone Android', 'Pixel 7'), ('tablette', 'Galaxy Tab S4')):
+            ctx = await nav.new_context(**(p.devices[profil] if profil else {})); pg = await ctx.new_page(); pg.on('pageerror', lambda e: erreurs.append(str(e)))
+            await pg.goto(JEU + '/?evenement=non'); await pg.wait_for_function('window.__roe'); await pg.wait_for_timeout(500)
+            avant = await pg.evaluate("document.querySelector('#res [data-res=wood]').className")
+            await pg.evaluate("__roe.S().res.wood = 2000"); await pg.wait_for_function("document.querySelector('#res [data-res=wood]').classList.contains('plein')", timeout=5000)
+            v = await pg.evaluate("(() => { const e = document.querySelector('#res [data-res=wood]'), r = e.getBoundingClientRect(); return { texte: e.textContent, label: e.getAttribute('aria-label'), dans: r.right <= innerWidth && r.bottom <= innerHeight && r.width > 30 }; })()")
+            await pg.click('#res [data-res=wood]'); toast = await pg.inner_text('#toast')
+            verifie(nom + ' : réserve pleine signalée sur la pastille, et un toucher donne le stock, la capacité et ce qui l\'agrandit', 'plein' not in avant and 'max' in v['texte'] and 'réserve pleine' in v['label'] and v['dans'] and '2000 sur 2000' in toast and 'scierie +2000' in toast, [avant, v, toast])
+            await ctx.close()
+
         print('Royaume connecté : le serveur crédite l\'absence')
         c, pg = await page(); await pret(pg); await inscrire(pg, 'Absent'); ident = await L(pg, 'L.moi.id')
         await pg.evaluate("__roe.S().raid.t = 1e9"); await pg.evaluate(BOIS)

@@ -13,7 +13,7 @@ Règles permanentes : navigateur seulement (PC, Android, tablette, même priorit
 | ROE.AUTH | Comptes WarLike : connexion, profil, sessions, association d'un royaume | pull request 79 fusionnée par le propriétaire, WarLike Server 0.6.0 en production, connexion ouverte dans le jeu ; reste l'essai réel d'un compte | ROE.05-INT |
 | ROE.06 | Équilibrage économique | mesures et parties simulées faites ; premiers réglages : prime de raid plafonnée, capacité de stockage, entretien des armées ; restent les dépenses de fin de partie et la rareté de la pierre | ROE.05 |
 | ROE.06b | Équilibrage militaire | à faire | ROE.06 |
-| ROE.07.A | Intelligence artificielle économique (mêmes règles que le joueur, plusieurs profils) | première version faite (`js/ia-eco.mjs`, quatre profils) ; reste le commerce, la carte du monde et son emploi par les civilisations | ROE.06 étape 1 |
+| ROE.07.A | Intelligence artificielle économique (mêmes règles que le joueur, plusieurs profils) | première version faite (`js/ia-eco.mjs`, quatre profils, commerce avec le marchand) ; restent la carte du monde et son emploi par les civilisations | ROE.06 étape 1 |
 | ROE.07 | Intelligence militaire et stratégique des civilisations | à faire | ROE.07.A |
 | ROE.EVENT.02 | Calendrier des événements | fiches préparées dans le jeu (`CALENDRIER`) ; missions à écrire une par une | ROE.EVENT |
 | ROE.08 à ROE.19 | Rétention, couronnes, social, saisons, certification finale | à faire, détail dans la feuille de suivi | ROE.05 à ROE.07 |

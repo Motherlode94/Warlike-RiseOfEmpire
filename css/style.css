@@ -13,6 +13,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
   padding: calc(8px + var(--st)) calc(8px + var(--sr)) 0 calc(8px + var(--sl)); pointer-events: none; }
 #hud { display: flex; gap: 8px; align-items: flex-start; width: 100%; }
 #res { display: flex; flex: 1; gap: 6px; flex-wrap: wrap; }
+#res .chip.res { pointer-events: auto; color: inherit; font: inherit; font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; cursor: pointer; }
+#res .chip.res.plein { border-color: var(--gold); color: var(--gold); }
+#res .chip.res small { display: inline; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--gold); }
 .chip { display: flex; align-items: center; gap: 6px; background: rgba(22, 34, 31, .88); border: 1px solid var(--line);
   border-radius: 999px; padding: 6px 11px 6px 7px; font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; }
 .chip small { font-weight: 500; color: var(--muted); font-size: 12px; }

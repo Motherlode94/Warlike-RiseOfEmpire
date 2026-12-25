@@ -164,7 +164,7 @@ Essai : `python3 tests/connecte_compte_e2e.py` (23 contrôles) contre un faux se
 
 `js/ia-eco.mjs` dirige un royaume avec les règles du joueur : elle ne paie, ne bâtit, ne forme et ne cherche que par les actions du jeu (`R.actions`, les mêmes que l'interface), et donne aux villageois les ordres d'un joueur. Elle répartit les villageois selon les pénuries, garde un minimum sur chaque ressource, loge avant d'être bloquée, suit la force des raids, rebâtit ce qui tombe, change d'âge quand ses réserves le permettent. Quatre profils : bâtisseur, équilibré, militaire, prudent.
 
-Première version : elle ne commerce pas, n'explore pas la carte du monde et n'anime pas encore les civilisations adverses (ROE.07). Elle sert aujourd'hui à simuler la progression. Essai : `node tests/ia.test.mjs` (38 contrôles).
+Elle commerce avec le marchand de passage (surplus contre pénurie, jamais l'inverse). Première version : elle n'explore pas la carte du monde et n'anime pas encore les civilisations adverses (ROE.07). Elle sert aujourd'hui à simuler la progression. Essai : `node tests/ia.test.mjs` (41 contrôles).
 
 ## Équilibrage économique (ROE.06)
 
@@ -176,12 +176,12 @@ Deux rapports, produits à partir du moteur du jeu.
 Réglages tirés de ces mesures :
 
 - **Prime de raid** : elle s'arrête à la douzième vague, là où les raids cessent de grossir (elle montait sans fin, et l'or avec elle).
-- **Capacité de stockage** : 2 000 par ressource à l'âge I, plus 1 500 par âge ; une scierie ajoute 2 000 de bois, une carrière 1 500 de pierre et d'or, une ferme 500 de nourriture. Au-delà, les récoltes ne rentrent plus. Rien d'autre n'est limité (butins, primes, cadeaux, échanges), et un stock déjà supérieur n'est jamais repris : les sauvegardes existantes ne perdent rien.
+- **Capacité de stockage** : 2 000 par ressource à l'âge I, plus 1 500 par âge ; une scierie ajoute 2 000 de bois, une carrière 1 500 de pierre et d'or, une ferme 500 de nourriture. Au-delà, les récoltes ne rentrent plus ; la pastille de la ressource passe en doré avec la mention « max », et un toucher donne le stock, la capacité et ce qui l'agrandit. Rien d'autre n'est limité (butins, primes, cadeaux, échanges), et un stock déjà supérieur n'est jamais repris : les sauvegardes existantes ne perdent rien.
 - **Entretien des armées** : lancier et archer mangent 2 de nourriture par minute de jeu, la catapulte 4. Jamais pendant une absence, jamais sous une réserve de 100 de nourriture gardée pour former des villageois, et aucun soldat ne part.
 
 En mode connecté, le serveur applique les mêmes règles avec ses propres chiffres. Essai : `node tests/regulateurs.test.mjs` (67 contrôles).
 
-Ce que les parties simulées montrent : le dernier âge est atteint en une heure environ ; ensuite les stocks s'accumulent sans emploi ; le bois ou la pierre finissent par manquer, au point de bloquer le dernier âge pour deux profils sur quatre ; et il n'y a toujours rien à acheter en fin de partie. Les réserves, elles, sont maintenant bornées : de 7 000 à 25 000 après 8 heures, contre 47 000 à 177 000 avant.
+Ce que les parties simulées montrent : le dernier âge est atteint en une heure environ ; ensuite les stocks s'accumulent sans emploi ; la pierre finit par manquer (le marchand permet de la compenser : depuis que l'intelligence économique commerce, les quatre profils atteignent le dernier âge) ; et il n'y a toujours rien à acheter en fin de partie. Les réserves, elles, sont maintenant bornées : de 32 000 à 45 000 après 8 heures, dont les deux tiers d'or, contre 47 000 à 177 000 avant.
 
 ## Événements de saison (ROE.EVENT)
 

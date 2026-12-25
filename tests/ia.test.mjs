@@ -51,6 +51,15 @@ ok(new Set(Object.values(a15).map((e) => JSON.stringify(e))).size === 4, 'quatre
   R.S().raid.n = 5; R.S().raid.t = 400; jouer(R, ia, 390); // des éclaireurs annoncent des raids plus forts ; le prochain arrive dans un peu plus de six minutes
   ok(ia.etat().armee > calme + 4, 'raids plus forts : l\'armée grossit, même chez le bâtisseur (' + calme + ' puis ' + ia.etat().armee + ')'); }
 
+// 6 bis. marchand : le surplus part contre ce qui manque, jamais l'inverse
+{ const { R, ia } = await partie('equilibre'); jouer(R, ia, 300); const S = R.S();
+  S.res.wood = 1900; S.res.stone = 20; S.res.food = 1900; S.res.gold = 1900; R.spawnTrader();
+  const t = R.trader(); t.state = 'stay'; t.offers = [{ a: 'wood', n: 100, b: 'stone', m: 60, left: 3 }, { a: 'stone', n: 10, b: 'wood', m: 50, left: 3 }, { a: 'food', n: 100, b: 'gold', m: 40, left: 3 }];
+  const p0 = S.res.stone; ia.decider(2);
+  ok(t.offers[0].left < 3 && S.res.stone > p0, 'marchand : le bois en surplus est échangé contre la pierre qui manque (' + JSON.stringify(t.offers.map((o) => o.left)) + ')');
+  ok(t.offers[1].left === 3, 'marchand : la ressource rare n\'est jamais vendue');
+  ok(t.offers[2].left === 3, 'marchand : pas d\'échange quand ce qui est offert ne manque pas'); }
+
 // 7. même carte, même tirage : même partie
 { const a = await partie('prudent'); jouer(a.R, a.ia, 600); const b = await partie('prudent'); jouer(b.R, b.ia, 600);
   ok(JSON.stringify(a.ia.etat()) === JSON.stringify(b.ia.etat()), 'partie reproductible'); }

@@ -1,6 +1,7 @@
 /* Warlike – Rise of Empire · intelligence économique (ROE.07.A)
  * Dirige un royaume avec les mêmes règles que le joueur : elle ne paie, ne bâtit, ne forme et ne cherche que par R.actions,
  * et donne aux villageois les mêmes ordres qu'un joueur (récolter, cultiver). Elle ne lit que ce qu'un joueur voit de son royaume.
+ * Elle commerce avec le marchand de passage : surplus contre pénurie.
  * Sert aujourd'hui à simuler la progression (tools/progression.mjs) ; elle animera plus tard les civilisations adverses (ROE.07).
  *   const ia = creerIA(R, 'equilibre'); puis ia.decider() toutes les deux secondes de jeu.
  */
@@ -104,7 +105,13 @@ export function creerIA(R, profil) {
     }
     // 6. défenses : tours, selon le profil
     if (a >= 2 && bats('tour').length < Math.min(6, P.defenses + Math.floor((st.raid ? st.raid.n : 0) / 3)) && !chantier('tour') && peut(R.B.tour.cost, P.reserve)) batir('tour', null, 'tour de guet', 3);
-    // 7. changement d'âge : quand le royaume est assez peuplé et que la réserve reste intacte
+    // 7. marchand : échanger ce qui déborde contre ce qui manque, jamais l'inverse (mêmes offres et même fonction que le joueur)
+    const m = R.trader();
+    if (m && m.state === 'stay') for (const o of m.offers) {
+      const besoin = Math.max((R.AGE_COST[a] || {})[o.b] || 0, 300), surplus = st.res[o.a] - o.n >= Math.max(P.reserve * 2, 500);
+      for (let i = 0; i < 3 && o.left > 0 && surplus && st.res[o.b] < besoin && st.res[o.a] - o.n >= Math.max(P.reserve * 2, 500); i++) { if (!R.doTrade(o)) break; compte.decisions++; note('marchand : ' + o.n + ' ' + o.a + ' contre ' + o.m + ' ' + o.b); }
+    }
+    // 8. changement d'âge : quand le royaume est assez peuplé et que la réserve reste intacte
     const c = R.AGE_COST[a];
     if (c && !donjon.up && nv >= Math.min(P.villageois[a - 1], 6 + 3 * a) / P.hate + 2 && (armee() >= veut * 0.5 || !menace()) && peut(c, P.reserve * 0.4)) faire('passage à l\'âge ' + (a + 1), R.actions.age());
   }

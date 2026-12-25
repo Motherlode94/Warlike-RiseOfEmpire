@@ -1781,7 +1781,8 @@ function hudDom() { // ne touche au DOM que si quelque chose a changé : un bout
     $('#idleBtn').hidden = true; $('#traderBtn').hidden = true;
     return;
   }
-  let h = RES.map((k) => '<div class="chip" title="' + RES_NAME[k] + '"><i class="dot ' + k + '"></i>' + fmt(S.res[k]) + '</div>').join('') +
+  // réserves : un toucher donne le stock et la capacité ; la pastille change d'aspect quand la réserve est pleine (les récoltes ne rentrent plus)
+  let h = RES.map((k) => { const max = stockMax(k), plein = S.res[k] >= max; return '<button class="chip res' + (plein ? ' plein' : '') + '" data-res="' + k + '" aria-label="' + RES_NAME[k] + ' : ' + Math.floor(S.res[k]) + ' sur ' + max + (plein ? ', réserve pleine' : '') + '"><i class="dot ' + k + '"></i>' + fmt(S.res[k]) + (plein ? '<small>max</small>' : '') + '</button>'; }).join('') +
     '<div class="chip" title="population"><i class="dot pop"></i>' + popUsed() + '/' + popCap() + '</div>' +
     '<div class="chip age" title="' + AGES[age() - 1] + '">Âge ' + ['I', 'II', 'III', 'IV'][age() - 1] + '</div>';
   if (S.foe.b.length) h += '<div class="chip raid' + (raidOn || S.raid.t < 30 ? ' hot' : '') + '">' + (raidOn ? 'Raid en cours' : 'Raid dans ' + mmss(Math.max(0, S.raid.t))) + '</div>';
@@ -2090,6 +2091,15 @@ const actions = {
     return null;
   },
 };
+
+// réserves : toucher une ressource explique son stock, sa capacité et ce qui l'agrandit
+$('#res').addEventListener('click', (e) => {
+  const el = e.target.closest('[data-res]'); if (!el || siege) return;
+  const k = el.dataset.res, plus = Object.keys(STOCK.entrepots).filter((t) => STOCK.entrepots[t][k]).map((t) => B[t].name.toLowerCase() + ' +' + STOCK.entrepots[t][k]).join(', ');
+  let t = RES_NAME[k][0].toUpperCase() + RES_NAME[k].slice(1) + ' : ' + Math.floor(S.res[k]) + ' sur ' + stockMax(k) + ' · ' + plus + ', âge suivant +' + STOCK.parAge;
+  if (k === 'food') { const c = {}; for (const u of units) if (ENTRETIEN[u.type]) c[u.type] = (c[u.type] || 0) + 1; const m = entretienParMinute(c); if (m) t += ' · l\'armée mange ' + m + ' par minute'; }
+  toast(t);
+});
 
 // menu
 const menu = $('#menu');

@@ -52,7 +52,7 @@ const NOMS = ['nourriture', 'bois', 'pierre', 'or'];
 const k = (n) => (n >= 10000 ? Math.round(n / 1000) + ' k' : String(Math.round(n))), min = (s) => (s === undefined ? 'jamais' : s < 90 ? Math.round(s) + ' s' : Math.round(s / 60) + ' min');
 let md = `# Progression simulée (ROE.06, jouée par ROE.07.A)
 
-Produit par \`node tools/progression.mjs\`. L'intelligence économique joue le royaume avec les règles du joueur (mêmes coûts, mêmes durées, mêmes raids), sur une carte fixée. Elle n'explore pas la carte du monde : ni expéditions, ni marchand, ni assauts. Ce sont des mesures, pas des réglages.
+Produit par \`node tools/progression.mjs\`. L'intelligence économique joue le royaume avec les règles du joueur (mêmes coûts, mêmes durées, mêmes raids), sur une carte fixée. Elle commerce avec le marchand de passage, mais n'explore pas la carte du monde : ni expéditions, ni assauts. Ce sont des mesures, pas des réglages.
 `;
 if (donnees.continu) {
   md += `
@@ -90,12 +90,12 @@ if (donnees.continu && donnees.quotidien) { // constats : seulement ce que les c
 - **Après le dernier âge, il n'y a plus rien à acheter ; les réserves sont maintenant bornées.** Avant la capacité de stockage et l'entretien des armées, il restait de 47 k à 177 k en stock après 8 h. À 8 h de jeu continu, il reste maintenant en stock ${C.map((d) => k(d.points['8 h'].stocks)).join(', ')} selon le profil, dont ${C.map((d) => orPart(d.points['8 h']) + ' %').join(', ')} d'or.
 - **L'or ne s'emballe plus, mais rien ne le consomme.** La prime d'un raid repoussé suit maintenant la taille du raid et s'arrête à la douzième vague (180 d'or) ; avant ce plafond, l'or dépassait 60 k à 8 h et 250 k à 30 jours. Or en stock au dernier relevé des sessions quotidiennes : ${Q.map(([n, d]) => k(dernier(d).parRes[3]) + ' (' + n + ')').join(' ; ')}.
 - **Les raids ne sont plus une menace une fois l'armée en place** : ${C.map((d) => d.points['8 h'].repousses + ' sur ' + d.points['8 h'].raids).join(', ')} repoussés en 8 h selon le profil.
-- **Une ressource finit par manquer pendant que les autres débordent.** À 8 h de jeu continu, la plus rare est : ${Object.entries(donnees.continu).map(([p, d]) => { const x = d.points['8 h'].parRes, i = x.indexOf(Math.min(...x)); return NOMS[i] + ' ' + k(x[i]) + ' (' + PROFILS[p].nom + ')'; }).join(', ')}. Les sources proches s'épuisent : un arbre repousse toutes les quarante secondes au mieux, loin des bâtiments, et la pierre ne revient pas, alors que bâtiments et murs en demandent toujours. L'intelligence économique n'utilise pas encore le marchand, qui permettrait d'échanger le surplus.
+- **Une ressource finit par manquer pendant que les autres débordent.** À 8 h de jeu continu, la plus rare est : ${Object.entries(donnees.continu).map(([p, d]) => { const x = d.points['8 h'].parRes, i = x.indexOf(Math.min(...x)); return NOMS[i] + ' ' + k(x[i]) + ' (' + PROFILS[p].nom + ')'; }).join(', ')}. Les sources proches s'épuisent : un arbre repousse toutes les quarante secondes au mieux, loin des bâtiments, et la pierre ne revient pas, alors que bâtiments et murs en demandent toujours. Le marchand de passage permet d'échanger le surplus : depuis que l'intelligence économique s'en sert, les quatre profils atteignent le dernier âge (deux sur quatre avant).
 - **Hors ligne, mesuré en partie réelle** : part du revenu venue de l'absence au dernier relevé : ${Q.map(([n, d]) => part(dernier(d)) + ' % (' + n + ')').join(' ; ')}. Avant la capacité de stockage, elle atteignait 53 % à 1 % et 69 % à 2 % pour un joueur à 30 minutes par jour : l'absence payait sans limite. Elle remplit maintenant les réserves, puis s'arrête, et le taux ne change presque plus rien une fois les réserves pleines.
 
 ## Ce que ces mesures ne disent pas
 
-- L'intelligence économique est une première version : elle ne commerce pas, n'explore pas la carte du monde et répartit mal ses villageois quand une source s'épuise. Un bon joueur fait mieux.
+- L'intelligence économique est une première version : elle n'explore pas la carte du monde et répartit mal ses villageois quand une source s'épuise. Un bon joueur fait mieux.
 - Une seule carte par mesure. Les ordres de grandeur sont fiables, pas les valeurs à l'unité.
 `;
 }
