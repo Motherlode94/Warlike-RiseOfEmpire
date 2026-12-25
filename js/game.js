@@ -2003,26 +2003,10 @@ $('#panel').addEventListener('click', (e) => {
     return;
   }
   const b = sel;
-  if (act === 'age') {
-    const c = AGE_COST[age()]; if (!afford(c)) return toast('Ressources insuffisantes');
-    pay(c); b.up = true; b.left = b.total = AGE_TIME[age()];
-    if (lien) lien.cmd({ k: 'age' });
-  } else if (act === 'tech') {
-    const id = el.dataset.t, t = TECH[id];
-    if (!t || T(id) || b.r) return;
-    if (t.age > age()) return toast('Disponible à l\'' + AGES[t.age - 1]);
-    if (!afford(t.cost)) return toast('Ressources insuffisantes');
-    pay(t.cost); b.r = { id, left: t.time, total: t.time }; sfx('order');
-    if (lien) lien.cmd({ k: 'rechercher', id }, b);
-  } else if (act === 'train') {
-    const u = el.dataset.u;
-    if (U[u].age > age()) return toast('Disponible à l\'' + AGES[U[u].age - 1]);
-    if (!afford(U[u].cost)) return toast('Ressources insuffisantes');
-    if (popUsed() + U[u].pop > popCap()) return toast('Population insuffisante : construisez une maison');
-    if (b.q.length >= 5) return toast('File de formation pleine');
-    pay(U[u].cost); b.q.push({ u, left: U[u].time });
-    if (lien) lien.cmd({ k: 'former', u }, b);
-  } else if (act === 'demolish') {
+  if (act === 'age') { const refus = actions.age(); if (refus) return toast(refus); }
+  else if (act === 'tech') { const refus = actions.rechercher(b, el.dataset.t); if (refus === '') return; if (refus) return toast(refus); sfx('order'); }
+  else if (act === 'train') { const refus = actions.former(b, el.dataset.u); if (refus) return toast(refus); }
+  else if (act === 'demolish') {
     if (confirmDemolish !== b.id) { confirmDemolish = b.id; return refresh(); }
     const d = B[b.type];
     if (d.pop && done(b) && popUsed() > popCap() - d.pop) return toast('Ces logements sont occupés');
@@ -2032,6 +2016,44 @@ $('#panel').addEventListener('click', (e) => {
   }
   refresh(); save();
 });
+
+// Actions du joueur, avec leurs règles. L'interface et l'intelligence économique (js/ia-eco.js) passent par ces mêmes fonctions :
+// une action renvoie null si elle est faite, sinon le motif du refus. Rien d'autre ne permet de payer, bâtir, former ou chercher.
+const actions = {
+  construire(type, x, y) {
+    const d = B[type]; if (!d || !d.cost || !BUILD_ORDER.includes(type)) return 'Bâtiment inconnu';
+    if ((d.age || 1) > age()) return 'Disponible à l\'' + AGES[d.age - 1];
+    if (!afford(d.cost)) return 'Ressources insuffisantes';
+    if (!free(type, x, y)) return 'Emplacement occupé';
+    pay(d.cost); placeBuilding(type, x, y); return null;
+  },
+  former(b, u) {
+    if (!b || !U[u] || !(B[b.type].train || []).includes(u) || !done(b)) return 'Ce bâtiment ne forme pas cette unité';
+    if (U[u].age > age()) return 'Disponible à l\'' + AGES[U[u].age - 1];
+    if (!afford(U[u].cost)) return 'Ressources insuffisantes';
+    if (popUsed() + U[u].pop > popCap()) return 'Population insuffisante : construisez une maison';
+    if (b.q.length >= 5) return 'File de formation pleine';
+    pay(U[u].cost); b.q.push({ u, left: U[u].time });
+    if (lien) lien.cmd({ k: 'former', u }, b);
+    return null;
+  },
+  rechercher(b, id) { // '' : rien à faire (déjà acquise, ou une recherche est en cours ici)
+    const t = TECH[id];
+    if (!b || !t || T(id) || b.r || t.at !== b.type || !done(b)) return '';
+    if (t.age > age()) return 'Disponible à l\'' + AGES[t.age - 1];
+    if (!afford(t.cost)) return 'Ressources insuffisantes';
+    pay(t.cost); b.r = { id, left: t.time, total: t.time };
+    if (lien) lien.cmd({ k: 'rechercher', id }, b);
+    return null;
+  },
+  age() {
+    const b = S.b[0], c = AGE_COST[age()]; if (!c || b.up) return 'Passage d\'âge impossible';
+    if (!afford(c)) return 'Ressources insuffisantes';
+    pay(c); b.up = true; b.left = b.total = AGE_TIME[age()];
+    if (lien) lien.cmd({ k: 'age' });
+    return null;
+  },
+};
 
 // menu
 const menu = $('#menu');
@@ -2197,6 +2219,7 @@ async function start() {
     spawn, spread, addFoe, placeBuilding, orderGather, orderFarm, orderMove, orderAttack, orderBuild, see, age, popUsed, popCap, armyCount, snapshot,
     issue, applyCmd, replaySiege, settle, judge, AGE_COST, AGE_TIME, BUILD_ORDER,
     // mode connecté : branchement du lien, application des stocks officiels, recensement des troupes, passage au royaume « serveur »
+    actions, free, done: (b) => done(b), afford, farmers, idleVillagers, TECH_ACQUISE: (id) => !!T(id),
     EVENTS, CALENDRIER, EV_STATS, evenementLe, evenementAn, HORS_LIGNE, gainAbsence, dureeTexte, gainTexte, absenceNote: () => absenceNote,
     evenement: { actif: EV, etat: () => evEtat(), avance: evAvance, prendre: evPrendre,
       officiel(e) { // mode connecté : compteurs, base et récompenses déjà prises, tels que le serveur les tient

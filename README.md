@@ -150,7 +150,7 @@ Essais de bout en bout dans un navigateur réel, profils PC, téléphone Android
 
 ## Comptes WarLike dans le jeu (ROE.AUTH)
 
-Prêt côté jeu, fermé tant que WarLike Server n'est pas en production avec sa migration (décision du propriétaire).
+Ouvert depuis le 24 décembre 2026, en mode connecté expérimental (`?connecte`).
 
 - **Connexion et inscription** : « Se connecter avec WarLike » envoie vers WarLike Server, où le mot de passe se saisit ; « Créer un compte » ouvre sa page d'inscription. Le jeu ne voit jamais le mot de passe.
 - **Profil et sessions** : identité, nombre d'appareils connectés, renommage du royaume, « Déconnecter les autres appareils », « Se déconnecter » en deux temps.
@@ -158,11 +158,22 @@ Prêt côté jeu, fermé tant que WarLike Server n'est pas en production avec sa
 - **Association d'un royaume existant** : un royaume créé par code de testeur peut être relié à un compte, seulement depuis une session ouverte sur ce royaume, et jamais à un compte qui a déjà un royaume.
 - **Mode local sans compte** : inchangé. Aucun royaume local n'est envoyé au serveur ; se connecter crée ou retrouve un royaume de serveur distinct, et se déconnecter rend le royaume local tel qu'il était.
 
-Essai : `python3 tests/connecte_compte_e2e.py` (23 contrôles) contre un faux serveur de comptes qui applique le contrat de WarLike Server. Aucun essai n'a encore eu lieu contre le vrai WarLike Server.
+Essai : `python3 tests/connecte_compte_e2e.py` (23 contrôles) contre un faux serveur de comptes qui applique le contrat de WarLike Server. WarLike Server 0.6.0 est en production depuis le 24 décembre 2026 et la connexion par compte est ouverte ; `GET /sante` sur le Worker dit si le serveur de comptes répond. La connexion réelle d'un compte reste à essayer par le propriétaire.
+
+## Intelligence économique (ROE.07.A)
+
+`js/ia-eco.mjs` dirige un royaume avec les règles du joueur : elle ne paie, ne bâtit, ne forme et ne cherche que par les actions du jeu (`R.actions`, les mêmes que l'interface), et donne aux villageois les ordres d'un joueur. Elle répartit les villageois selon les pénuries, garde un minimum sur chaque ressource, loge avant d'être bloquée, suit la force des raids, rebâtit ce qui tombe, change d'âge quand ses réserves le permettent. Quatre profils : bâtisseur, équilibré, militaire, prudent.
+
+Première version : elle ne commerce pas, n'explore pas la carte du monde et n'anime pas encore les civilisations adverses (ROE.07). Elle sert aujourd'hui à simuler la progression. Essai : `node tests/ia.test.mjs` (38 contrôles).
 
 ## Équilibrage économique (ROE.06)
 
-`node tools/equilibrage.mjs` fait tourner le moteur sans écran, mesure les rendements réels et écrit [docs/equilibrage.md](docs/equilibrage.md) : rendement des villageois, coûts rapportés au rendement, taux et plafonds hors ligne comparés, revenu cumulé de 30 minutes à 30 jours. C'est un état des lieux : aucun réglage n'a encore été changé. La simulation complète de la progression (dépenses, croissance, menaces) attend l'intelligence économique (ROE.07.A), qui jouera les parties.
+Deux rapports, produits à partir du moteur du jeu ; aucun réglage n'a encore été changé.
+
+- [docs/equilibrage.md](docs/equilibrage.md), par `node tools/equilibrage.mjs` : rendement réel des villageois, coûts rapportés au rendement, taux et plafonds hors ligne comparés sur un modèle de revenu.
+- [docs/progression.md](docs/progression.md), par `node tools/progression.mjs` : parties jouées par l'intelligence économique, en continu (30 minutes, 1 heure, 8 heures, quatre profils) et par sessions quotidiennes (24 heures, 7 jours, 30 jours, deux réglages hors ligne).
+
+Ce que les parties simulées montrent : le dernier âge est atteint en une heure environ ; ensuite les stocks s'accumulent sans emploi, l'or surtout (primes de raids) ; le bois ou la pierre finissent par manquer ; et la progression hors ligne pèse bien plus que prévu pour un joueur à 30 minutes par jour.
 
 ## Événements de saison (ROE.EVENT)
 

@@ -1,0 +1,411 @@
+{
+ "continu": {
+  "batisseur": {
+   "points": {
+    "30 min": {
+     "age": 3,
+     "villageois": 34,
+     "armee": 16,
+     "batiments": 26,
+     "stocks": 4580,
+     "parRes": [
+      2947,
+      1068,
+      253,
+      312
+     ],
+     "recolte": 12575,
+     "raids": 6,
+     "repousses": 6
+    },
+    "1 h": {
+     "age": 3,
+     "villageois": 34,
+     "armee": 27,
+     "batiments": 30,
+     "stocks": 10693,
+     "parRes": [
+      8317,
+      893,
+      368,
+      1115
+     ],
+     "recolte": 21211,
+     "raids": 12,
+     "repousses": 12
+    },
+    "8 h": {
+     "age": 3,
+     "villageois": 28,
+     "armee": 27,
+     "batiments": 29,
+     "stocks": 90354,
+     "parRes": [
+      9554,
+      8,
+      110,
+      80682
+     ],
+     "recolte": 107778,
+     "raids": 101,
+     "repousses": 91
+    }
+   },
+   "ages": {
+    "1": 0,
+    "2": 504,
+    "3": 1340
+   }
+  },
+  "equilibre": {
+   "points": {
+    "30 min": {
+     "age": 3,
+     "villageois": 28,
+     "armee": 21,
+     "batiments": 25,
+     "stocks": 4479,
+     "parRes": [
+      3157,
+      213,
+      168,
+      941
+     ],
+     "recolte": 12215,
+     "raids": 7,
+     "repousses": 7
+    },
+    "1 h": {
+     "age": 3,
+     "villageois": 28,
+     "armee": 13,
+     "batiments": 25,
+     "stocks": 9669,
+     "parRes": [
+      7952,
+      113,
+      168,
+      1436
+     ],
+     "recolte": 20989,
+     "raids": 13,
+     "repousses": 13
+    },
+    "8 h": {
+     "age": 4,
+     "villageois": 34,
+     "armee": 10,
+     "batiments": 24,
+     "stocks": 151314,
+     "parRes": [
+      90242,
+      33,
+      528,
+      60511
+     ],
+     "recolte": 163736,
+     "raids": 99,
+     "repousses": 97
+    }
+   },
+   "ages": {
+    "1": 0,
+    "2": 588,
+    "3": 1076,
+    "4": 3952
+   }
+  },
+  "militaire": {
+   "points": {
+    "30 min": {
+     "age": 3,
+     "villageois": 22,
+     "armee": 24,
+     "batiments": 23,
+     "stocks": 3797,
+     "parRes": [
+      1990,
+      1050,
+      459,
+      298
+     ],
+     "recolte": 11346,
+     "raids": 6,
+     "repousses": 6
+    },
+    "1 h": {
+     "age": 4,
+     "villageois": 7,
+     "armee": 22,
+     "batiments": 24,
+     "stocks": 4027,
+     "parRes": [
+      1970,
+      590,
+      929,
+      538
+     ],
+     "recolte": 17846,
+     "raids": 13,
+     "repousses": 13
+    },
+    "8 h": {
+     "age": 4,
+     "villageois": 15,
+     "armee": 22,
+     "batiments": 23,
+     "stocks": 119223,
+     "parRes": [
+      43956,
+      450,
+      929,
+      73888
+     ],
+     "recolte": 144155,
+     "raids": 102,
+     "repousses": 102
+    }
+   },
+   "ages": {
+    "1": 0,
+    "2": 702,
+    "3": 1408,
+    "4": 3260
+   }
+  },
+  "prudent": {
+   "points": {
+    "30 min": {
+     "age": 3,
+     "villageois": 26,
+     "armee": 22,
+     "batiments": 27,
+     "stocks": 6149,
+     "parRes": [
+      3517,
+      1832,
+      381,
+      419
+     ],
+     "recolte": 13510,
+     "raids": 6,
+     "repousses": 6
+    },
+    "1 h": {
+     "age": 4,
+     "villageois": 32,
+     "armee": 24,
+     "batiments": 27,
+     "stocks": 14315,
+     "parRes": [
+      10162,
+      3217,
+      377,
+      559
+     ],
+     "recolte": 25155,
+     "raids": 13,
+     "repousses": 13
+    },
+    "8 h": {
+     "age": 4,
+     "villageois": 30,
+     "armee": 20,
+     "batiments": 25,
+     "stocks": 248335,
+     "parRes": [
+      148242,
+      2677,
+      257,
+      97159
+     ],
+     "recolte": 165685,
+     "raids": 109,
+     "repousses": 109
+    }
+   },
+   "ages": {
+    "1": 0,
+    "2": 652,
+    "3": 1474,
+    "4": 3054
+   }
+  }
+ },
+ "quotidien": {
+  "30 min par jour · hors ligne 1 %, 8 h": {
+   "points": {
+    "24 h": {
+     "age": 3,
+     "villageois": 28,
+     "armee": 21,
+     "batiments": 25,
+     "stocks": 4479,
+     "parRes": [
+      3157,
+      213,
+      168,
+      941
+     ],
+     "recolte": 12215,
+     "raids": 7,
+     "repousses": 7,
+     "horsLigne": 0,
+     "joue": 1800
+    },
+    "7 jours": {
+     "age": 4,
+     "villageois": 34,
+     "armee": 26,
+     "batiments": 29,
+     "stocks": 115690,
+     "parRes": [
+      53929,
+      31057,
+      18448,
+      12256
+     ],
+     "recolte": 72781,
+     "raids": 45,
+     "repousses": 45,
+     "horsLigne": 67137,
+     "joue": 12600
+    },
+    "30 jours": {
+     "age": 4,
+     "villageois": 34,
+     "armee": 26,
+     "batiments": 29,
+     "stocks": 743464,
+     "parRes": [
+      252443,
+      150037,
+      80548,
+      260436
+     ],
+     "recolte": 290879,
+     "raids": 192,
+     "repousses": 191,
+     "horsLigne": 328371,
+     "joue": 54000
+    }
+   },
+   "ages": {
+    "1": 0,
+    "2": 588,
+    "3": 1076,
+    "4": 1902
+   }
+  },
+  "30 min par jour · hors ligne 2 %, 8 h": {
+   "points": {
+    "24 h": {
+     "age": 3,
+     "villageois": 28,
+     "armee": 21,
+     "batiments": 25,
+     "stocks": 4479,
+     "parRes": [
+      3157,
+      213,
+      168,
+      941
+     ],
+     "recolte": 12215,
+     "raids": 7,
+     "repousses": 7,
+     "horsLigne": 0,
+     "joue": 1800
+    },
+    "7 jours": {
+     "age": 4,
+     "villageois": 34,
+     "armee": 26,
+     "batiments": 29,
+     "stocks": 182827,
+     "parRes": [
+      67066,
+      66157,
+      37348,
+      12256
+     ],
+     "recolte": 72781,
+     "raids": 45,
+     "repousses": 45,
+     "horsLigne": 134274,
+     "joue": 12600
+    },
+    "30 jours": {
+     "age": 4,
+     "villageois": 34,
+     "armee": 26,
+     "batiments": 29,
+     "stocks": 1068990,
+     "parRes": [
+      320154,
+      329857,
+      161548,
+      257431
+     ],
+     "recolte": 291247,
+     "raids": 190,
+     "repousses": 190,
+     "horsLigne": 656742,
+     "joue": 54000
+    }
+   },
+   "ages": {
+    "1": 0,
+    "2": 588,
+    "3": 1076,
+    "4": 1902
+   }
+  },
+  "2 h par jour · hors ligne 1 %, 8 h": {
+   "points": {
+    "24 h": {
+     "age": 4,
+     "villageois": 34,
+     "armee": 5,
+     "batiments": 24,
+     "stocks": 19679,
+     "parRes": [
+      17057,
+      33,
+      528,
+      2061
+     ],
+     "recolte": 40450,
+     "raids": 25,
+     "repousses": 23,
+     "horsLigne": 0,
+     "joue": 7200
+    },
+    "7 jours": {
+     "age": 4,
+     "villageois": 34,
+     "armee": 13,
+     "batiments": 26,
+     "stocks": 427044,
+     "parRes": [
+      175007,
+      35643,
+      15828,
+      200566
+     ],
+     "recolte": 295941,
+     "raids": 173,
+     "repousses": 172,
+     "horsLigne": 69274,
+     "joue": 50400
+    }
+   },
+   "ages": {
+    "1": 0,
+    "2": 588,
+    "3": 1076,
+    "4": 3952
+   }
+  }
+ }
+}
