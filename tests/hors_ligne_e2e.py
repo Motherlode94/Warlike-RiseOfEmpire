@@ -36,9 +36,10 @@ async def main():
             await pg.goto(JEU + '/?evenement=non'); await pg.wait_for_function('window.__roe'); await pg.wait_for_timeout(500)
             avant = await pg.evaluate("document.querySelector('#res [data-res=wood]').className")
             await pg.evaluate("__roe.S().res.wood = 2000"); await pg.wait_for_function("document.querySelector('#res [data-res=wood]').classList.contains('plein')", timeout=5000)
-            v = await pg.evaluate("(() => { const e = document.querySelector('#res [data-res=wood]'), r = e.getBoundingClientRect(); return { texte: e.textContent, label: e.getAttribute('aria-label'), dans: r.right <= innerWidth && r.bottom <= innerHeight && r.width > 30 }; })()")
+            v = await pg.evaluate("(() => { const e = document.querySelector('#res [data-res=wood]'), r = e.getBoundingClientRect(); return { texte: e.textContent, label: e.getAttribute('aria-label'), dans: r.right <= innerWidth && r.bottom <= innerHeight && r.width > 30, fond: getComputedStyle(e).backgroundColor, fondAutre: getComputedStyle(document.querySelector('#res [data-res=food]')).backgroundColor, couleurAutre: getComputedStyle(document.querySelector('#res [data-res=food]')).color, couleur: getComputedStyle(e).color }; })()")
+            if profil is None: await pg.screenshot(path='/tmp/hud.png', clip={'x': 0, 'y': 0, 'width': 700, 'height': 110})
             await pg.click('#res [data-res=wood]'); toast = await pg.inner_text('#toast')
-            verifie(nom + ' : réserve pleine signalée sur la pastille, et un toucher donne le stock, la capacité et ce qui l\'agrandit', 'plein' not in avant and 'max' in v['texte'] and 'réserve pleine' in v['label'] and v['dans'] and '2000 sur 2000' in toast and 'scierie +2000' in toast, [avant, v, toast])
+            verifie(nom + ' : pastilles sombres comme avant, texte doré et mention « max » seulement quand la réserve est pleine, et un toucher donne le stock, la capacité et ce qui l\'agrandit', 'plein' not in avant and v['fond'] == 'rgba(22, 34, 31, 0.88)' and v['fondAutre'] == v['fond'] and v['couleur'] == 'rgb(232, 185, 58)' and v['couleurAutre'] != v['couleur'] and 'max' in v['texte'] and 'réserve pleine' in v['label'] and v['dans'] and '2000 sur 2000' in toast and 'scierie +2000' in toast, [avant, v, toast])
             await ctx.close()
 
         print('Royaume connecté : le serveur crédite l\'absence')
