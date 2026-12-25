@@ -944,7 +944,7 @@ function startRaid() {
 function endRaid() {
   raidOn = false; S.raid.t = 190 + rnd() * 80;
   if (raidLoot > 0) toast('Raid terminé : ' + Math.floor(raidLoot) + ' ressources pillées');
-  else { const g = 15 * S.raid.n; S.res.gold += g; if (lien) lien.prime(g); S.raid.rep++; toast('Raid repoussé · +' + g + ' or'); }
+  else { const g = 15 * Math.min(S.raid.n, 12); /* la prime suit la taille du raid, qui cesse de grossir à la douzième vague ; sans ce plafond, l'or enflait sans fin (ROE.06) */ S.res.gold += g; if (lien) lien.prime(g); S.raid.rep++; toast('Raid repoussé · +' + g + ' or'); }
   save();
 }
 function destroyB(b) { // un bâtiment du joueur tombe

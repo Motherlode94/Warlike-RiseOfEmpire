@@ -168,12 +168,14 @@ Première version : elle ne commerce pas, n'explore pas la carte du monde et n'a
 
 ## Équilibrage économique (ROE.06)
 
-Deux rapports, produits à partir du moteur du jeu ; aucun réglage n'a encore été changé.
+Deux rapports, produits à partir du moteur du jeu.
 
 - [docs/equilibrage.md](docs/equilibrage.md), par `node tools/equilibrage.mjs` : rendement réel des villageois, coûts rapportés au rendement, taux et plafonds hors ligne comparés sur un modèle de revenu.
 - [docs/progression.md](docs/progression.md), par `node tools/progression.mjs` : parties jouées par l'intelligence économique, en continu (30 minutes, 1 heure, 8 heures, quatre profils) et par sessions quotidiennes (24 heures, 7 jours, 30 jours, deux réglages hors ligne).
 
-Ce que les parties simulées montrent : le dernier âge est atteint en une heure environ ; ensuite les stocks s'accumulent sans emploi, l'or surtout (primes de raids) ; le bois ou la pierre finissent par manquer ; et la progression hors ligne pèse bien plus que prévu pour un joueur à 30 minutes par jour.
+Premier réglage tiré de ces mesures : la prime d'un raid repoussé s'arrête à la douzième vague, là où les raids cessent de grossir (elle montait sans fin et l'or avec elle).
+
+Ce que les parties simulées montrent : le dernier âge est atteint en une heure environ ; ensuite les stocks s'accumulent sans emploi ; le bois ou la pierre finissent par manquer ; et la progression hors ligne pèse bien plus que prévu pour un joueur à 30 minutes par jour.
 
 ## Événements de saison (ROE.EVENT)
 
