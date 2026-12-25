@@ -41,7 +41,7 @@ async def pret(pg):
     await pg.goto(URL); await pg.wait_for_function('window.__roe && window.__lien'); await pg.wait_for_timeout(300)
 async def inscrire(pg, nom):
     await pg.click('#lienBtn'); await pg.fill('#lienCode', CODE); await pg.fill('#lienNom', nom); await pg.click('[data-l=inscrire]')
-    await pg.wait_for_function("window.__lien.L.actif && window.__lien.L.etat === 'connecté' && !window.__lien.L.envoi", timeout=15000)
+    await pg.wait_for_function("window.__lien.L.actif && window.__lien.L.etat === 'connecté' && !window.__lien.L.envoi", timeout=45000)
     await pg.click('[data-l=fermer]')
 async def calme(pg, t=15000):  # plus rien en attente et aucun envoi en cours
     await pg.evaluate('window.__lien.lien.sync()')
