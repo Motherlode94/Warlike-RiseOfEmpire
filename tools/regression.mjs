@@ -25,6 +25,7 @@ if (!opt.has('--rapide')) suites.push(
   ['Navigateur : mode connecté, jeu', 'python3', ['tests/connecte_jeu_e2e.py'], racine],
   ['Navigateur : événements de saison', 'python3', ['tests/evenement_e2e.py'], racine],
   ['Navigateur : progression hors ligne', 'python3', ['tests/hors_ligne_e2e.py'], racine],
+  ['Navigateur : menu de test', 'python3', ['tests/triche_e2e.py'], racine],
   ['Navigateur : mode connecté, comptes WarLike (faux serveur de comptes)', 'python3', ['tests/connecte_compte_e2e.py'], racine]);
 
 const bilan = [];

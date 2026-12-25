@@ -2199,10 +2199,43 @@ function centerCam() {
   if (bar - top > 80) cam.y -= ((top + bar) / 2 - vh / 2) / cam.z; // centre la vue dans la partie de l'écran que l'interface laisse libre
   clampCam();
 }
+// ------------------------------------------------------------------ outils de test (?triche, js/triche.js)
+// Réservés au royaume hors ligne : jamais le royaume en ligne ni le mode connecté, où ils fausseraient le classement des autres joueurs
+// (et où le serveur refuserait de toute façon ce qu'il n'a pas validé). Un royaume qui s'en est servi garde la marque S.triche.
+let VITESSE = 1;
+const triche = {
+  ok: () => slot === 'local' && !siege && !lien,
+  marque: () => !!S.triche,
+  vitesse: (n) => { if (n !== undefined && triche.ok()) VITESSE = Math.max(1, Math.min(20, Math.round(n))); return VITESSE; },
+  faire(quoi, n) {
+    if (!triche.ok()) return 'Les outils de test ne servent que dans le royaume hors ligne, hors assaut';
+    const pres = () => nearFree(PC[0] + 1, PC[1] + 2);
+    const F = {
+      ressources: () => { for (const k of RES) S.res[k] += n || 1000; },
+      remplir: () => { for (const k of RES) S.res[k] = Math.max(S.res[k], stockMax(k)); },
+      vider: () => { for (const k of RES) S.res[k] = 0; },
+      villageois: () => { for (let i = 0; i < (n || 5); i++) { const c = pres(); spawn('villageois', c[0], c[1]); } },
+      lancier: () => { for (let i = 0; i < (n || 5); i++) { const c = pres(); spawn('lancier', c[0], c[1]); } },
+      archer: () => { for (let i = 0; i < (n || 5); i++) { const c = pres(); spawn('archer', c[0], c[1]); } },
+      catapulte: () => { for (let i = 0; i < (n || 2); i++) { const c = pres(); spawn('catapulte', c[0], c[1]); } },
+      finir: () => { for (let t = 0; t < 1800 && S.b.some((b) => b.left > 0 || b.q.length || b.r); t += 5) tick(5, true); }, // chantiers, formations, recherches et âge en cours
+      recherches: () => { for (const id of Object.keys(TECH)) S.tech[id] = true; for (const u of units) if (U[u.type].army) u.hp = hpOf(u.type); for (const b of S.b) if (done(b)) b.hp = bmax(b); },
+      age: () => { const d = S.b[0]; if (d.lvl < 4) { d.up = false; d.left = 0; d.lvl++; } },
+      soigner: () => { for (const u of units) u.hp = Math.max(u.hp, hpOf(u.type)); for (const b of S.b) if (done(b)) b.hp = bmax(b); },
+      raid: () => { if (!raidOn && S.foe.b.length) S.raid.t = 0.1; },
+      paix: () => { foes = foes.filter((f) => f.mode === 'guard'); S.raid.t = Math.max(S.raid.t, 600); },
+      carte: () => { explored.fill(1); fogCv = null; },
+      heros: () => { S.hero.down = 0; if (S.hero.lvl < 10) { S.hero.lvl++; S.hero.xp = 0; } },
+      absence: () => { save(); S.t = Date.now() - (n || 1) * 3600e3; offline(); toast(absenceNote || 'Absence de ' + (n || 1) + ' h : rien à créditer'); },
+    };
+    if (!F[quoi]) return 'Outil inconnu';
+    F[quoi](); S.triche = true; syncCarts(); see(); refresh(); hud(); save(); return null;
+  },
+};
 let last = 0, hudT = 0, saveT = 0;
 function frame(t) {
   const dt = Math.min(0.25, (t - last) / 1000 || 0); last = t;
-  if (!TEST) { if (siege) { siege.acc += dt; while (siege && siege.acc >= STEP) { siege.acc -= STEP; simulate(STEP); } } else simulate(dt); } // un assaut avance à pas fixe
+  if (!TEST) { if (siege) { siege.acc += dt; while (siege && siege.acc >= STEP) { siege.acc -= STEP; simulate(STEP); } } else for (let i = 0, n = slot === 'local' && !lien ? VITESSE : 1; i < n; i++) simulate(dt); } // un assaut avance à pas fixe ; VITESSE : outils de test, 1 en temps normal
   keyPan(dt); draw();
   hudT += dt;
   if (hudT > 0.3) {
@@ -2267,7 +2300,7 @@ async function start() {
     issue, applyCmd, replaySiege, settle, judge, AGE_COST, AGE_TIME, BUILD_ORDER,
     // mode connecté : branchement du lien, application des stocks officiels, recensement des troupes, passage au royaume « serveur »
     STOCK, ENTRETIEN, ENTRETIEN_GARDE, stockMaxDe, stockMax, entretienParMinute, absent: (sec) => { for (let t = sec; t > 0; t -= 5) tick(Math.min(5, t), true); }, // essais : le temps d'une absence (chantiers et formations avancent, rien d'autre)
-    actions, free, done: (b) => done(b), afford, farmers, idleVillagers, TECH_ACQUISE: (id) => !!T(id),
+    triche, actions, free, done: (b) => done(b), afford, farmers, idleVillagers, TECH_ACQUISE: (id) => !!T(id),
     EVENTS, CALENDRIER, EV_STATS, evenementLe, evenementAn, HORS_LIGNE, gainAbsence, dureeTexte, gainTexte, absenceNote: () => absenceNote,
     evenement: { actif: EV, etat: () => evEtat(), avance: evAvance, prendre: evPrendre,
       officiel(e) { // mode connecté : compteurs, base et récompenses déjà prises, tels que le serveur les tient
@@ -2370,6 +2403,7 @@ async function start() {
   };
   if (EV) { const sc = document.createElement('script'); sc.src = 'js/evenement.js'; document.body.appendChild(sc); } // extension de saison : chargée seulement pendant l'événement
   if (!TEST && !HEADLESS && (/[?&]connecte\b/.test(location.search) || /^#warlike_app_code=/.test(location.hash))) { /* le second cas : retour de la connexion par compte WarLike */ const sc = document.createElement('script'); sc.src = 'js/connecte.js'; document.body.appendChild(sc); } // mode connecté expérimental : jamais chargé sans ce paramètre
+  if (!TEST && !HEADLESS && /[?&]triche\b/.test(location.search)) { const sc = document.createElement('script'); sc.src = 'js/triche.js'; document.body.appendChild(sc); } /* outils de test, royaume hors ligne seulement */
   if (TEST && !HEADLESS) { const sc = document.createElement('script'); sc.src = DUEL ? 'tests/duel.js' : 'tests/scenarios.js'; document.body.appendChild(sc); }
 }
 window.__roeReady = start();

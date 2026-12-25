@@ -36,9 +36,15 @@ export function creerIA(R, profil) {
     const manque = Math.max(0, cibleArmee() - armee()); for (const u in P.melange) if (R.U[u].age <= a) ajoute(R.U[u].cost, Math.min(10, manque) * P.melange[u] / 3);
     if (a >= 2 && P.defenses) ajoute(R.B.tour.cost, 0.5);
     if (!bats('caserne').length) ajoute(R.B.caserne.cost);
-    // Plancher par ressource : tout se bâtit en bois et tout se forme en nourriture, on ne les abandonne jamais. Un stock presque vide passe devant le reste.
-    const PLANCHER = { food: 2.5, wood: 2.5, stone: 0.8, gold: 1.2 }, poids = {}; let tout = 0;
-    for (const k of RES) { poids[k] = Math.max(PLANCHER[k], (vise[k] - S().res[k] * 0.5) / 100) + (S().res[k] < 150 ? 3 : 0); tout += poids[k]; }
+    // Plancher par ressource : tout se bâtit en bois et tout se forme en nourriture, on ne les abandonne jamais.
+    // Une réserve presque pleine ne demande plus personne (y récolter serait du travail perdu) ; une ressource à sec passe devant tout le reste.
+    const PLANCHER = { food: 2.5, wood: 2.5, stone: 1.2, gold: 1.2 }, poids = {}; let tout = 0;
+    for (const k of RES) {
+      const stock = S().res[k], max = R.stockMax(k), rempli = stock / max;
+      let p = Math.max(PLANCHER[k], (vise[k] - stock * 0.5) / 100) + (stock < 150 ? 4 : stock < Math.max(300, vise[k]) ? 1.5 : 0);
+      if (rempli >= 0.95) p = 0.02; else if (rempli >= 0.8) p *= 0.3;
+      poids[k] = p; tout += p;
+    }
     for (const k of RES) poids[k] /= tout;
     return poids;
   }
@@ -47,12 +53,33 @@ export function creerIA(R, profil) {
   // L'armée ne prend jamais plus de 45 % des logements : sans villageois, plus rien ne rentre et le royaume s'éteint.
   const cibleArmee = () => Math.min(Math.floor(R.popCap() * 0.45), Math.max(Math.round(P.armee[R.age() - 1] * (menace() ? 1.5 : 1)), forceRaids()));
   const aisance = () => Math.min(...RES.map((k) => S().res[k])) > P.reserve * 3 + 300; // réserves pleines : on peut voir plus grand
+  // Une source au pied de la base ennemie n'en est pas une : sa garnison tue quiconque s'y installe. L'IA y envoyait ses villageois à la file.
+  const BASE_ENNEMIE = { x: R.EC[0], y: R.EC[1] }, sure = (p) => d2(p, BASE_ENNEMIE) > 9 * 9;
   function source(u, k) { // ferme libre d'abord pour la nourriture, sinon la source la plus proche du donjon parmi les plus proches du villageois
     if (k === 'food') { const f = faits('ferme').filter((b) => R.farmers(b) < R.B.ferme.farm).sort((a, b) => d2(a, u) - d2(b, u))[0]; if (f) return { ferme: f }; }
-    const c = centre(), p = R.props().filter((x) => SOURCES[k].includes(x.type) && R.explored()[R.key(x.x, x.y)]).sort((a, b) => d2(a, c) + d2(a, u) * 0.3 - d2(b, c) - d2(b, u) * 0.3)[0];
+    const c = centre(), p = R.props().filter((x) => SOURCES[k].includes(x.type) && R.explored()[R.key(x.x, x.y)] && sure(x)).sort((a, b) => d2(a, c) + d2(a, u) * 0.3 - d2(b, c) - d2(b, u) * 0.3)[0];
     return p ? { noeud: p } : null;
   }
-  function envoyer(u, k) { const s = source(u, k); if (!s) return false; if (s.ferme) return R.orderFarm(u, s.ferme); R.orderGather(u, s.noeud); return true; }
+  // Menace sur le terrain : les ennemis visibles près du royaume. Un villageois ne va pas travailler à côté d'eux.
+  const ennemis = () => R.foes().filter((f) => !f.gone && f.mode !== 'guard' && d2(f, centre()) < 22 * 22);
+  const danger = (p, e, r = 6) => e.some((f) => d2(f, p) < r * r);
+  const refuge = () => { const c = centre(), dx = c.x - R.EC[0], dy = c.y - R.EC[1], l = Math.hypot(dx, dy) || 1; return { x: Math.round(c.x + dx / l * 3), y: Math.round(c.y + dy / l * 3) }; }; // derrière le donjon, à l'opposé de la base ennemie
+  function proteger() { // comme le ferait un joueur : les villageois menacés se replient derrière le donjon, l'armée va au-devant des assaillants
+    const e = ennemis(), tous = R.foes().filter((f) => !f.gone); if (!tous.length) return 0;
+    const r = refuge(), fuyards = villageois().filter((u) => danger(u, tous, 5) && !(u.ord.k === 'move' && d2(u.ord, r) < 16));
+    if (fuyards.length) R.orderMove(fuyards, r.x, r.y);
+    if (!e.length) return fuyards.length;
+    const c = centre(), cible = e.slice().sort((a, b) => d2(a, c) - d2(b, c))[0];
+    const soldats = R.units().filter((u) => R.U[u.type].army && (u.ord.k === 'idle' || (u.ord.k === 'attack' && (!u.ord.t || u.ord.t.gone || u.ord.t.hp <= 0)) || u.ord.k === 'move'));
+    if (soldats.length && cible) R.orderAttack(soldats, cible);
+    return fuyards.length;
+  }
+  function rallier() { // hors raid : l'armée attend entre le donjon et la base ennemie, là où passent les raids
+    const c = centre(), dx = R.EC[0] - c.x, dy = R.EC[1] - c.y, l = Math.hypot(dx, dy) || 1, p = { x: Math.round(c.x + dx / l * 4), y: Math.round(c.y + dy / l * 4) };
+    const loin = R.units().filter((u) => R.U[u.type].army && u.ord.k === 'idle' && d2(u, p) > 36);
+    if (loin.length) R.orderMove(loin, p.x, p.y);
+  }
+  function envoyer(u, k) { const s = source(u, k); if (!s) return false; const e = R.foes().filter((f) => !f.gone); if (e.length && danger(s.ferme || s.noeud, e)) return false; if (s.ferme) return R.orderFarm(u, s.ferme); R.orderGather(u, s.noeud); return true; }
   function repartir() { // répartition des villageois : les libres vont où il en manque le plus ; de temps en temps, un villageois change de poste
     const v = villageois(), poids = besoins(), n = { food: 0, wood: 0, stone: 0, gold: 0 };
     for (const u of v) { const t = tache(u); if (n[t] !== undefined) n[t]++; }
@@ -60,26 +87,31 @@ export function creerIA(R, profil) {
     for (const u of v.filter((x) => tache(x) === 'libre')) { const ordre = RES.slice().sort((a, b) => ecart(b) - ecart(a)); for (const k of ordre) if (envoyer(u, k)) { n[k]++; break; } }
     if (horloge - dernierEquilibre >= 10) { // jusqu'à trois changements de poste à la fois quand l'écart est grand (pénurie soudaine)
       dernierEquilibre = horloge;
-      for (let tour = 0; tour < 3; tour++) {
-        const trop = RES.slice().sort((a, b) => ecart(a) - ecart(b))[0], peu = RES.slice().sort((a, b) => ecart(b) - ecart(a))[0];
-        if (trop === peu || ecart(peu) < 1.5 || ecart(trop) > -1.5) break;
-        const u = v.find((x) => tache(x) === trop); if (!u || !envoyer(u, peu)) break;
+      for (let tour = 0; tour < 4; tour++) { // si la ressource la plus demandée n'a plus de source accessible, on essaie la suivante au lieu de renoncer
+        const trop = RES.slice().sort((a, b) => ecart(a) - ecart(b)).find((k) => ecart(k) <= -1.5 && v.some((x) => tache(x) === k)); if (!trop) break;
+        const u = v.find((x) => tache(x) === trop), peu = RES.slice().sort((a, b) => ecart(b) - ecart(a)).find((k) => k !== trop && ecart(k) >= 1.5 && envoyer(u, k)); if (!peu) break;
         n[trop]--; n[peu]++; note('un villageois passe de ' + trop + ' à ' + peu);
       }
     }
     return { n, poids };
   }
   // ---- emplacements : première case libre en spirale autour d'un point
-  function caseLibre(type, pres, depuis = 2, jusqu = 9) { for (let r = depuis; r <= jusqu; r++) for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) { if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue; const x = Math.round(pres.x) + i, y = Math.round(pres.y) + j; if (R.free(type, x, y)) return [x, y]; } return null; }
+  // Des rues : une rangée sur trois reste libre dans les deux sens, comme le ferait un joueur qui garde des passages.
+  // Sans cela, l'IA finissait par s'emmurer derrière ses propres maisons : villageois et soldats enfermés, royaume figé.
+  const rue = (x, y) => x % 3 === 0 || y % 3 === 0;
+  const surRue = (type, x, y) => { const t = R.B[type].size; for (let i = 0; i < t; i++) for (let j = 0; j < t; j++) if (rue(x + i, y + j)) return true; return false; };
+  function caseLibre(type, pres, depuis = 2, jusqu = 12) { for (let r = depuis; r <= jusqu; r++) for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) { if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue; const x = Math.round(pres.x) + i, y = Math.round(pres.y) + j; if (!surRue(type, x, y) && R.free(type, x, y)) return [x, y]; } return null; }
   function batir(type, pres, motif, depuis) { const c = caseLibre(type, pres || centre(), depuis); if (!c) return false; return faire(motif, R.actions.construire(type, c[0], c[1])); }
-  const amas = (k) => { const c = centre(), p = R.props().filter((x) => SOURCES[k].includes(x.type) && R.explored()[R.key(x.x, x.y)]).sort((a, b) => d2(a, c) - d2(b, c)); return p[Math.min(3, p.length - 1)] || null; };
+  const amas = (k) => { const c = centre(), p = R.props().filter((x) => SOURCES[k].includes(x.type) && R.explored()[R.key(x.x, x.y)] && sure(x)).sort((a, b) => d2(a, c) - d2(b, c)); return p[Math.min(3, p.length - 1)] || null; };
 
   function decider(dt = 2) {
     horloge += dt; if (R.siege()) return;
+    proteger(); if (!ennemis().length) rallier();
     const a = R.age(), st = S(), { n, poids } = repartir(), nv = villageois().length + enFile('villageois'), chantier = (t) => bats(t).some((b) => !R.done(b));
     // 1. logements : avant d'être bloqué
     const enFormationTout = st.b.reduce((q, b) => q + b.q.length, 0);
-    if (R.popUsed() + enFormationTout + 4 >= R.popCap() && R.popCap() < 80 && bats('maison').filter((b) => !R.done(b)).length < (aisance() ? 2 : 1) && peut(R.B.maison.cost, 0)) batir('maison', null, 'maison : la population approche de la limite');
+    const chantiersMaison = bats('maison').filter((b) => !R.done(b)).length, margeLogis = R.popCap() + chantiersMaison * 5 - R.popUsed() - enFormationTout; // les maisons en chantier comptent déjà
+    if (margeLogis <= 6 && R.popCap() + chantiersMaison * 5 < 80 && chantiersMaison < 2 && peut(R.B.maison.cost, 0)) batir('maison', null, 'maison : la population approche de la limite');
     // 2. villageois : jusqu'à la cible du profil pour cet âge
     const donjon = st.b[0], soldats = armee() + ['lancier', 'archer', 'catapulte'].reduce((q, u) => q + enFile(u), 0);
     const urgence = soldats < cibleArmee() * 0.5 && nv >= 8; // armée très en retard sur la menace : la nourriture va d'abord aux soldats
