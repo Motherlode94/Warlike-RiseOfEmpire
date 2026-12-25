@@ -17,6 +17,9 @@ new_sqlite_classes = ["Monde"]
 
 [vars]
 PHASE = "experimental" # royaumes d'essai seulement, aucune donnée de joueur
+# Connexion par compte WarLike : ouverte depuis la mise en production de WarLike Server 0.6.0 (migration 0020), le 24 décembre 2026.
+# Retirer cette ligne ferme la connexion par compte sans toucher au reste (code de testeur et mode local continuent).
+COMPTES_URL = "https://warlike-server.pages.dev"
 
 [observability]
 enabled = true # journaux d'exécution : c'est là que se lit le temps de calcul réel de chaque requête

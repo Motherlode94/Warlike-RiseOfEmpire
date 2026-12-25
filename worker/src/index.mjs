@@ -59,6 +59,11 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (req.method === 'GET' && url.pathname === '/') return json({ service: 'warlike-riseofempire-runtime', phase: env.PHASE || 'experimental', version: (env.VERSION && (env.VERSION.id || env.VERSION.tag)) || 'locale' }, 200); // la version n'est pas un secret : elle permet de constater un redéploiement
+    if (req.method === 'GET' && url.pathname === '/sante') { // état des liaisons, sans rien de secret : le serveur de comptes répond-il comme attendu ?
+      const base = comptesUrl(env); let comptes = 'fermé';
+      if (base) { try { const r = await fetch(base + '/api/riseofempire/me', { redirect: 'manual' }); comptes = r.status === 401 ? 'ouvert, serveur de comptes joignable' : 'ouvert, réponse inattendue du serveur de comptes (' + r.status + ')'; } catch (e) { comptes = 'ouvert, serveur de comptes injoignable'; } }
+      return json({ service: 'warlike-riseofempire-runtime', comptes, code_testeur: !!(env.CODE_TESTEUR && env.CODE_TESTEUR.length >= 12) });
+    }
     if (req.method === 'GET' && url.pathname === '/diag') return new Response(PAGE, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex', 'content-security-policy': "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'" } });
     if (req.method === 'GET' && url.pathname === '/diag/certif.js') return new Response(CERTIF, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' } });
     if (url.pathname.startsWith('/jeu/')) return jeu(req, env, url);
