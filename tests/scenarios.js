@@ -137,6 +137,7 @@ const tests = [
   ['Base ennemie : détruire un camp, puis la forteresse, donne la victoire', () => {
     const camps = S().foe.b.filter((b) => b.type === 'camp').length, gold = S().res.gold;
     ok(camps >= 3, 'la base ennemie devrait compter au moins 3 camps');
+    S().foe.growT = 1e9; // la base ennemie ne s'agrandit pas pendant l'essai : un camp bâti au même moment faussait le compte (échec intermittent quand le combat durait plus d'une minute)
     const a = army(28, 'lancier', 18, 18).concat(army(6, 'catapulte', 18, 16));
     R.orderAttack(a, S().foe.b.find((b) => b.type === 'camp'));
     R.sim(120, () => S().foe.b.filter((b) => b.type === 'camp').length === camps);
