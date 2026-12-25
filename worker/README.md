@@ -203,3 +203,8 @@ Essai : `python3 tests/connecte_compte_e2e.py` (11 contrôles) contre un faux se
 | `POST /jeu/associer` | relie le royaume du jeton à un compte WarLike vérifié ; refusé si le compte ou le royaume est déjà relié |
 
 Le royaume reste sur le serveur après une déconnexion. Un royaume sans compte relié n'est plus accessible une fois sa dernière session fermée.
+
+### Régulateurs économiques (ROE.06)
+
+- Capacité de stockage : `recolte` et le crédit d'absence ne dépassent pas la capacité du royaume officiel (`R.stockMaxDe`). Le travail reste compté dans `etat.stat`.
+- Entretien des armées : le temps de jeu d'un joueur s'accumule à chacun de ses appels (`temps_de_jeu`, deux minutes au plus entre deux appels) ; par tranche d'une minute, l'armée officielle présente au royaume mange (`entretien` au grand livre), sans jamais entamer la réserve gardée. Rien n'est prélevé pendant une absence ni pendant un assaut.

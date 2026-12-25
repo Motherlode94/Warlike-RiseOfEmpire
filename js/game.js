@@ -1,4 +1,4 @@
-/* Warlike – Rise of Empire · prototype 0.9.2
+/* Warlike – Rise of Empire · prototype 0.9.3
  * Stratégie temps réel isométrique pour navigateur, sur PC et sur Android. Rien à installer.
  * Aucune dépendance, aucun build : HTML + canvas 2D + JavaScript. Les sprites viennent de assets/ (tools/gen_assets.py).
  * Principes repris des jeux de stratégie classiques : unités sélectionnées et commandées directement, villageois qui
@@ -296,6 +296,24 @@ function popUsed() {
 const afford = (c) => RES.every((k) => (S.res[k] || 0) >= (c[k] || 0));
 function pay(c) { for (const k in c) S.res[k] -= c[k]; }
 const storeCap = () => 200;
+// ------------------------------------------------------------------ régulateurs économiques (ROE.06)
+// Capacité de stockage : au-delà, les récoltes ne rentrent plus (rien d'autre n'est limité, et un stock déjà supérieur n'est jamais repris).
+// Elle grandit avec l'âge et avec les bâtiments qui entreposent. Entretien des armées : chaque soldat présent au royaume mange un peu
+// de nourriture par minute de jeu ; jamais pendant une absence, jamais en dessous d'une réserve gardée pour former des villageois, et aucun soldat ne part.
+// Les mêmes fonctions servent au serveur en mode connecté.
+const STOCK = { base: 2000, parAge: 1500, entrepots: { ferme: { food: 500 }, scierie: { wood: 2000 }, carriere: { stone: 1500, gold: 1500 } } };
+const ENTRETIEN = { lancier: 2, archer: 2, catapulte: 4 }; // nourriture par minute de jeu
+const ENTRETIEN_GARDE = 100; // l'armée ne touche jamais aux 100 dernières unités de nourriture : de quoi toujours former deux villageois et repartir
+function stockMaxDe(ageN, types, k) { let n = STOCK.base + STOCK.parAge * (Math.max(1, ageN) - 1); for (const t of types) if (STOCK.entrepots[t] && STOCK.entrepots[t][k]) n += STOCK.entrepots[t][k]; return n; }
+const stockMax = (k) => stockMaxDe(age(), S.b.filter((b) => done(b)).map((b) => b.type), k);
+const entretienParMinute = (compte) => Object.keys(ENTRETIEN).reduce((q, u) => q + (compte[u] || 0) * ENTRETIEN[u], 0);
+let pleinT = {}, entF = 0;
+function rentrer(k, n) { // une récolte arrive au royaume : elle n'entre que s'il reste de la place
+  const pris = Math.max(0, Math.min(n, stockMax(k) - S.res[k]));
+  if (pris > 0) { S.res[k] += pris; if (lien) lien.recolte(k, pris); }
+  if (pris < n && !siege && clock - (pleinT[k] || -1e9) > 90) { pleinT[k] = clock; toast('Réserve de ' + { food: 'nourriture', wood: 'bois', stone: 'pierre', gold: 'or' }[k] + ' pleine (' + stockMax(k) + ') : dépensez, ou agrandissez vos entrepôts'); }
+  return pris;
+}
 const stored = (b) => { let n = 0; if (b.store) for (const k in b.store) n += b.store[k]; return n; };
 const heroUnlocked = () => age() >= 2;
 const heroReady = () => heroUnlocked() && !S.hero.away && !(S.hero.down > Date.now());
@@ -320,6 +338,11 @@ function tick(dt, quiet) {
       if (!quiet) toast('Un réfugié rejoint votre royaume');
     }
   } else rescueT = 0;
+  if (!quiet && !siege) { // entretien des armées : seulement en jeu, jamais pendant une absence
+    const c = {}; for (const u of units) if (ENTRETIEN[u.type]) c[u.type] = (c[u.type] || 0) + 1;
+    entF += entretienParMinute(c) * dt / 60;
+    if (entF >= 1) { const n = Math.max(0, Math.min(Math.floor(entF), Math.floor(S.res.food) - ENTRETIEN_GARDE)); entF -= Math.floor(entF); if (n > 0) { S.res.food -= n; S.stat.entretien = (S.stat.entretien || 0) + n; } }
+  }
   for (const b of S.b.slice()) {
     if (b.left > 0) { // l'âge progresse seul ; un chantier n'avance qu'avec des villageois sur place
       const n = b.up || quiet ? 1 : Math.min(3, buildersAt(b));
@@ -704,7 +727,7 @@ function afterBuild(u, b) { // une fois le chantier fini, le villageois enchaîn
 }
 function deposit(u, b) {
   const { res, n } = u.carry;
-  if (b.type === 'donjon') { S.res[res] += n; if (lien) lien.recolte(res, n); } else { if (!b.store) b.store = {}; b.store[res] = (b.store[res] || 0) + n; }
+  if (b.type === 'donjon') rentrer(res, n); else { if (!b.store) b.store = {}; b.store[res] = (b.store[res] || 0) + n; }
   S.stat[res] += n; u.carry = null;
 }
 function hit(a, t) { // a frappe t (unité ou bâtiment)
@@ -855,7 +878,7 @@ function actCart(c, dt) {
     for (const k in home.store) { c.cargo[k] = Math.floor(home.store[k]); home.store[k] -= c.cargo[k]; }
     c.leg = 1;
   } else {
-    if (c.cargo) for (const k in c.cargo) { S.res[k] += c.cargo[k]; if (lien) lien.recolte(k, c.cargo[k]); }
+    if (c.cargo) for (const k in c.cargo) rentrer(k, c.cargo[k]);
     c.cargo = null; c.leg = 0;
   }
   aimCart(c);
@@ -2195,6 +2218,7 @@ function offline() { // pendant l'absence : chantiers, âges, formations et exp�
   if (slot === 'serveur' || TEST || HEADLESS || siege) return; // en mode connecté, c'est le serveur qui crédite l'absence
   const travail = { farm: 0 }; for (const u of units) { if (u.type !== 'villageois') continue; if (u.ord.k === 'gather' && u.ord.p && NODE[u.ord.p.type]) { const k = NODE[u.ord.p.type][0]; travail[k] = (travail[k] || 0) + 1; } else if (u.ord.k === 'farm') travail.farm++; }
   const g = gainAbsence(absent, { food: 1 / gatherTime('food'), wood: 1 / gatherTime('wood'), stone: 1 / gatherTime('stone'), gold: 1 / gatherTime('gold'), farm: farmRate() }, travail);
+  for (const k of Object.keys(g)) { g[k] = Math.min(g[k], Math.max(0, stockMax(k) - Math.floor(S.res[k]))); if (!(g[k] > 0)) delete g[k]; } // l'absence remplit les réserves, elle ne les dépasse pas
   if (!Object.keys(g).length) return;
   for (const k in g) { S.res[k] += g[k]; S.stat[k] = (S.stat[k] || 0) + g[k]; }
   absenceNote = 'Pendant vos ' + dureeTexte(Math.min(HORS_LIGNE.max, absent)) + ' d\'absence · ' + gainTexte(g);
@@ -2219,6 +2243,7 @@ async function start() {
     spawn, spread, addFoe, placeBuilding, orderGather, orderFarm, orderMove, orderAttack, orderBuild, see, age, popUsed, popCap, armyCount, snapshot,
     issue, applyCmd, replaySiege, settle, judge, AGE_COST, AGE_TIME, BUILD_ORDER,
     // mode connecté : branchement du lien, application des stocks officiels, recensement des troupes, passage au royaume « serveur »
+    STOCK, ENTRETIEN, ENTRETIEN_GARDE, stockMaxDe, stockMax, entretienParMinute, absent: (sec) => { for (let t = sec; t > 0; t -= 5) tick(Math.min(5, t), true); }, // essais : le temps d'une absence (chantiers et formations avancent, rien d'autre)
     actions, free, done: (b) => done(b), afford, farmers, idleVillagers, TECH_ACQUISE: (id) => !!T(id),
     EVENTS, CALENDRIER, EV_STATS, evenementLe, evenementAn, HORS_LIGNE, gainAbsence, dureeTexte, gainTexte, absenceNote: () => absenceNote,
     evenement: { actif: EV, etat: () => evEtat(), avance: evAvance, prendre: evPrendre,

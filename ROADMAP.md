@@ -1,6 +1,6 @@
 # Feuille de route vers la version 1.0
 
-Version publique : 0.9.2 (événements de saison, progression hors ligne). Version en préparation : 0.10.0 expérimentale. Les lots se traitent un par un, dans l'ordre des dépendances.
+Version publique : 0.9.3 (événements de saison, progression hors ligne, régulateurs économiques). Version en préparation : 0.10.0 expérimentale. Les lots se traitent un par un, dans l'ordre des dépendances.
 
 Règles permanentes : navigateur seulement (PC, Android, tablette, même priorité) ; mode hors ligne autonome ; royaumes locaux séparés des royaumes compétitifs ; aucun achat en argent réel ; couronnes gagnées seulement en jouant ; aucun avantage militaire direct ; aucune obligation de connexion quotidienne ; pas de discussion libre sans modération ; infrastructure gratuite ; aucune migration des données de production sans autorisation.
 
@@ -11,7 +11,7 @@ Règles permanentes : navigateur seulement (PC, Android, tablette, même priorit
 | ROE.05 | Progression hors ligne | fait en local et en mode connecté (crédit par le serveur) ; valeurs à régler en ROE.06 | ROE.05-INT |
 | ROE.EVENT | Événements de saison réutilisables | système en place, Noël livré ; les autres événements viendront un par un, sans interrompre le gameplay | ROE.05-INT |
 | ROE.AUTH | Comptes WarLike : connexion, profil, sessions, association d'un royaume | pull request 79 fusionnée par le propriétaire, WarLike Server 0.6.0 en production, connexion ouverte dans le jeu ; reste l'essai réel d'un compte | ROE.05-INT |
-| ROE.06 | Équilibrage économique | mesures (`docs/equilibrage.md`) et parties simulées (`docs/progression.md`) faites ; réglages et dépenses de fin de partie à arbitrer | ROE.05 |
+| ROE.06 | Équilibrage économique | mesures et parties simulées faites ; premiers réglages : prime de raid plafonnée, capacité de stockage, entretien des armées ; restent les dépenses de fin de partie et la rareté de la pierre | ROE.05 |
 | ROE.06b | Équilibrage militaire | à faire | ROE.06 |
 | ROE.07.A | Intelligence artificielle économique (mêmes règles que le joueur, plusieurs profils) | première version faite (`js/ia-eco.mjs`, quatre profils) ; reste le commerce, la carte du monde et son emploi par les civilisations | ROE.06 étape 1 |
 | ROE.07 | Intelligence militaire et stratégique des civilisations | à faire | ROE.07.A |

@@ -122,6 +122,6 @@ Modèle de revenu seulement : une session par jour, puis absence. Les dépenses,
 | C, généreux | 2 % | 12 h | 31 min de jeu | 51 % | 20 % |
 | D, très généreux | 5 % | 8 h | 52 min de jeu | 63 % | 30 % |
 
-**À lire avec les parties simulées** (docs/progression.md) : ce tableau suppose un royaume qui récolte à plein régime. En partie réelle, un joueur à 30 minutes par jour tire déjà environ la moitié de son revenu de l'absence avec l'option A, et les deux tiers avec l'option B. L'option A est donc déjà généreuse ; monter le taux ne se justifie pas tant que le jeu n'a pas de dépenses de fin de partie.
+**À lire avec les parties simulées** (docs/progression.md) : ce tableau donne le gain d'une absence sans tenir compte de la capacité de stockage. En partie réelle, l'absence remplit les réserves puis s'arrête : sur trente jours, elle pèse moins d'un dixième du revenu d'un joueur à 30 minutes par jour, à 1 % comme à 2 %. Le plafond de stockage compte désormais plus que le taux.
 
 Aucune option ne pénalise l'absence : au-delà du plafond, le joueur ne perd rien, il cesse seulement de gagner. Le plafond le plus long favorise le joueur qui revient rarement ; le taux le plus haut favorise celui qui ne joue pas.

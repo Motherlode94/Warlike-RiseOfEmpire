@@ -1,5 +1,5 @@
 /* Warlike – Rise of Empire · mode connecté expérimental (0.10.0)
- * Chargé seulement avec index.html?connecte : sans ce paramètre, le jeu public reste tel quel (0.9.2).
+ * Chargé seulement avec index.html?connecte : sans ce paramètre, le jeu public reste tel quel (0.9.3).
  * Le jeu continue d'animer le royaume à l'écran ; ce fichier soumet chaque action du joueur au serveur autoritaire
  * (worker/), qui valide et garde l'état officiel. L'écran est réaligné sur l'état officiel dès que plus rien n'est en attente.
  *   1. couche API : un seul point de passage vers le serveur ;

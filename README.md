@@ -119,7 +119,7 @@ La partie est rangée dans le stockage du navigateur. Toute sauvegarde lue est r
 
 ## Mode connecté expérimental (0.10.0)
 
-La version publique est la 0.9.2 (0.9.1 plus les événements de saison et la progression hors ligne). Le mode connecté ne se charge qu'avec `index.html?connecte` et il est réservé aux testeurs qui ont reçu un code.
+La version publique est la 0.9.3 : la 0.9.2 (événements de saison, progression hors ligne) plus les régulateurs économiques (capacité de stockage, entretien des armées, prime de raid plafonnée). Le mode connecté ne se charge qu'avec `index.html?connecte` et il est réservé aux testeurs qui ont reçu un code.
 
 - Le serveur (`worker/`) valide chaque action et garde le royaume officiel. Le jeu continue d'animer le royaume à l'écran.
 - Trois royaumes séparés dans le navigateur : hors ligne, en ligne (0.9.1), connecté (0.10.0). Le mode local reste entièrement autonome.
@@ -173,9 +173,15 @@ Deux rapports, produits à partir du moteur du jeu.
 - [docs/equilibrage.md](docs/equilibrage.md), par `node tools/equilibrage.mjs` : rendement réel des villageois, coûts rapportés au rendement, taux et plafonds hors ligne comparés sur un modèle de revenu.
 - [docs/progression.md](docs/progression.md), par `node tools/progression.mjs` : parties jouées par l'intelligence économique, en continu (30 minutes, 1 heure, 8 heures, quatre profils) et par sessions quotidiennes (24 heures, 7 jours, 30 jours, deux réglages hors ligne).
 
-Premier réglage tiré de ces mesures : la prime d'un raid repoussé s'arrête à la douzième vague, là où les raids cessent de grossir (elle montait sans fin et l'or avec elle).
+Réglages tirés de ces mesures :
 
-Ce que les parties simulées montrent : le dernier âge est atteint en une heure environ ; ensuite les stocks s'accumulent sans emploi ; le bois ou la pierre finissent par manquer ; et la progression hors ligne pèse bien plus que prévu pour un joueur à 30 minutes par jour.
+- **Prime de raid** : elle s'arrête à la douzième vague, là où les raids cessent de grossir (elle montait sans fin, et l'or avec elle).
+- **Capacité de stockage** : 2 000 par ressource à l'âge I, plus 1 500 par âge ; une scierie ajoute 2 000 de bois, une carrière 1 500 de pierre et d'or, une ferme 500 de nourriture. Au-delà, les récoltes ne rentrent plus. Rien d'autre n'est limité (butins, primes, cadeaux, échanges), et un stock déjà supérieur n'est jamais repris : les sauvegardes existantes ne perdent rien.
+- **Entretien des armées** : lancier et archer mangent 2 de nourriture par minute de jeu, la catapulte 4. Jamais pendant une absence, jamais sous une réserve de 100 de nourriture gardée pour former des villageois, et aucun soldat ne part.
+
+En mode connecté, le serveur applique les mêmes règles avec ses propres chiffres. Essai : `node tests/regulateurs.test.mjs` (67 contrôles).
+
+Ce que les parties simulées montrent : le dernier âge est atteint en une heure environ ; ensuite les stocks s'accumulent sans emploi ; le bois ou la pierre finissent par manquer, au point de bloquer le dernier âge pour deux profils sur quatre ; et il n'y a toujours rien à acheter en fin de partie. Les réserves, elles, sont maintenant bornées : de 7 000 à 25 000 après 8 heures, contre 47 000 à 177 000 avant.
 
 ## Événements de saison (ROE.EVENT)
 

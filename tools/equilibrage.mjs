@@ -109,7 +109,7 @@ md += `
 | --- | --- | --- | --- | --- | --- |
 ${[['A, prudent (actuel)', 0.01, 8], ['B, confortable', 0.02, 8], ['C, généreux', 0.02, 12], ['D, très généreux', 0.05, 8]].map(([n, t, h]) => { const p = (pj) => { const c = cumul(12, 4, pj, 720, t, h); return Math.round(c.absent / (c.actif + c.absent) * 100); }; return `| ${n} | ${t * 100} % | ${h} h | ${Math.round(absent(12, 4, t, h) / actif(12, 4) * 60)} min de jeu | ${p(0.5)} % | ${p(2)} % |`; }).join('\n')}
 
-**À lire avec les parties simulées** (docs/progression.md) : ce tableau suppose un royaume qui récolte à plein régime. En partie réelle, un joueur à 30 minutes par jour tire déjà environ la moitié de son revenu de l'absence avec l'option A, et les deux tiers avec l'option B. L'option A est donc déjà généreuse ; monter le taux ne se justifie pas tant que le jeu n'a pas de dépenses de fin de partie.
+**À lire avec les parties simulées** (docs/progression.md) : ce tableau donne le gain d'une absence sans tenir compte de la capacité de stockage. En partie réelle, l'absence remplit les réserves puis s'arrête : sur trente jours, elle pèse moins d'un dixième du revenu d'un joueur à 30 minutes par jour, à 1 % comme à 2 %. Le plafond de stockage compte désormais plus que le taux.
 
 Aucune option ne pénalise l'absence : au-delà du plafond, le joueur ne perd rien, il cesse seulement de gagner. Le plafond le plus long favorise le joueur qui revient rarement ; le taux le plus haut favorise celui qui ne joue pas.
 `;

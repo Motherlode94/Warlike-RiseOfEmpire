@@ -13,6 +13,7 @@ const suites = [
   ['Service en ligne', 'node', ['tests/api.test.mjs'], racine],
   ['Événements de saison : dates et définitions', 'node', ['tests/evenement.test.mjs'], racine],
   ['Intelligence économique', 'node', ['tests/ia.test.mjs'], racine],
+  ['Régulateurs économiques : stockage et entretien', 'node', ['tests/regulateurs.test.mjs'], racine],
   ['Worker : page de diagnostic et certification', 'npm', ['test'], worker],
   ['Worker : répétition de migration', 'npm', ['run', 'test:migration'], worker],
   ['Worker : construction à blanc', 'npx', ['wrangler', 'deploy', '--dry-run'], worker],

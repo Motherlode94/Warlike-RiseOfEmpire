@@ -38,10 +38,18 @@ export function evenement(R, s, now) { // événement en cours ; ouvre l'éditio
 }
 // Progression hors ligne (ROE.05) : même règle que le jeu (R.gainAbsence), avec les chiffres du serveur. Les villageois officiels
 // sont répartis comme lors de leur dernière récolte créditée ; chaque ferme bâtie compte. Rien ne vient du navigateur.
+const place = (R, s, k, now) => Math.max(0, R.stockMaxDe(s.age, s.b.filter((b) => fait(b, now)).map((b) => b.type), k) - Math.floor(s.res[k])); // place restante dans les réserves
+// Entretien des armées (ROE.06) : nourriture mangée par les soldats présents au royaume, pour un temps de jeu donné. Jamais négatif.
+export function entretien(R, s, sec) {
+  const n = Math.min(Math.floor(R.entretienParMinute(s.unites) * sec / 60), Math.floor(s.res.food) - R.ENTRETIEN_GARDE); // la réserve gardée pour les villageois n'est jamais entamée
+  if (!(n > 0)) return null;
+  s.res.food -= n; return { op: 'entretien', delta: { food: -n }, duree: Math.round(sec) };
+}
 export function absence(R, s, sec, now) {
   const fermes = s.b.filter((b) => b.type === 'ferme' && fait(b, now)).length, travail = { farm: fermes };
   for (const k of RES) travail[k] = s.unites.villageois * ((s.mix && s.mix[k]) || 0);
   const g = R.gainAbsence(sec, R.ecoRates(s.tech), travail);
+  for (const k of Object.keys(g)) { g[k] = Math.min(g[k], place(R, s, k, now)); if (!(g[k] > 0)) delete g[k]; } // l'absence remplit les réserves, elle ne les dépasse pas
   if (!Object.keys(g).length) return null;
   compteurs(R, s); for (const k in g) { s.res[k] += g[k]; s.stat[k] += g[k]; }
   const duree = Math.round(Math.min(R.HORS_LIGNE.max, sec)); s.absence = { quand: now, duree, gain: g }; // gardé dans l'état : le jeu l'annonce une fois au retour
@@ -83,7 +91,10 @@ export function appliquer(R, s, c, now) { // une commande : modifie s et renvoie
       let n = Math.floor(dit);
       if (k === 'food') { const champs = Math.min(n, Math.floor(s.droitF * r.farm)); s.droitF -= champs / r.farm; const main = Math.min(n - champs, Math.floor(s.droit * r.food)); s.droit -= main / r.food; n = champs + main; }
       else { n = Math.min(n, Math.floor(s.droit * r[k])); s.droit -= n / r[k]; }
-      if (n > 0) { s.res[k] += n; d[k] = n; s.stat[k] += n; }
+      if (n > 0) { // le travail est compté en entier ; ce qui dépasse la capacité de stockage n'entre pas (même règle que le jeu, ROE.06)
+        s.stat[k] += n; const entre = Math.min(n, place(R, s, k, now));
+        if (entre > 0) { s.res[k] += entre; d[k] = entre; }
+      }
     }
     // Répartition observée des villageois entre les ressources (temps de travail crédité) : sert à la progression hors ligne
     { const temps = {}; let tout = 0; for (const k of RES) { temps[k] = (d[k] || 0) / r[k]; tout += temps[k]; } if (tout > 0) { s.mix = {}; for (const k of RES) s.mix[k] = temps[k] / tout; } }

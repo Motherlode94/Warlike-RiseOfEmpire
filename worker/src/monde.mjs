@@ -5,7 +5,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { makeEngine } from '../../server/roe-sim.js';
 import { corpusCases } from '../../server/corpus.mjs';
 import GOLD_TEXT from '../../tests/golden-sieges.json';
-import { royaumeNeuf, avancer, appliquer, offres, absence, UNITES_ARMEE } from './economie.mjs';
+import { royaumeNeuf, avancer, appliquer, offres, absence, entretien, UNITES_ARMEE } from './economie.mjs';
 
 const RES = ['food', 'wood', 'stone', 'gold'];
 const LOCK = 900e3, SHIELD = 3600e3, RETRY = 1800e3; // session et verrou 15 min, bouclier 1 h, même cible 30 min
@@ -48,6 +48,7 @@ export class Monde extends DurableObject {
       CREATE TABLE IF NOT EXISTS eco_lot (royaume TEXT NOT NULL, lot TEXT NOT NULL, version INTEGER NOT NULL, quand INTEGER NOT NULL, reponse TEXT NOT NULL, PRIMARY KEY (royaume, lot));
       CREATE TABLE IF NOT EXISTS joueur_test (id TEXT PRIMARY KEY, nom TEXT NOT NULL, jeton_sha TEXT NOT NULL, cree INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS presence (id TEXT PRIMARY KEY, vu INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS temps_de_jeu (id TEXT PRIMARY KEY, sec REAL NOT NULL);
       CREATE TABLE IF NOT EXISTS joueur_compte (compte_sha TEXT PRIMARY KEY, id TEXT NOT NULL, lie INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS joueur_jeton (jeton_sha TEXT PRIMARY KEY, id TEXT NOT NULL, cree INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS meta (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL);
@@ -87,7 +88,7 @@ export class Monde extends DurableObject {
     if (op === 'ping') { const n = this.naissance(); return out({ ok: true, phase: 'experimental', objet: this.ctx.id.toString(), nom_objet: 'monde-essai', stockage_ne_le: n.ne_le, germe: n.germe, version: this.version(), lots: this.one('SELECT COUNT(*) n FROM eco_lot').n, royaumes: this.one('SELECT COUNT(*) n FROM royaume').n, officiels: this.one('SELECT COUNT(*) n FROM officiel').n, eco: this.one('SELECT COUNT(*) n FROM eco').n, sessions: this.one('SELECT COUNT(*) n FROM session').n, livre: this.one('SELECT COUNT(*) n FROM livre').n }); }
     if (op === 'vider') { // purge des royaumes d'essai, sur demande explicite ; la table meta (naissance, marqueur) n'est jamais effacée
       if (b.confirmer !== true) return out({ error: 'purge non confirmée' }, 400);
-      this.sql.exec('DELETE FROM livre; DELETE FROM session; DELETE FROM royaume; DELETE FROM officiel; DELETE FROM eco; DELETE FROM eco_lot; DELETE FROM joueur_test; DELETE FROM joueur_compte; DELETE FROM joueur_jeton; DELETE FROM presence;'); return out({ ok: true });
+      this.sql.exec('DELETE FROM livre; DELETE FROM session; DELETE FROM royaume; DELETE FROM officiel; DELETE FROM eco; DELETE FROM eco_lot; DELETE FROM joueur_test; DELETE FROM joueur_compte; DELETE FROM joueur_jeton; DELETE FROM presence; DELETE FROM temps_de_jeu;'); return out({ ok: true });
     }
     if (op === 'marque/poser') { // marqueur de persistance : un jeton unique, daté, avec la version du Worker qui l'a posé
       const m = { jeton: crypto.randomUUID(), pose_le: Date.now(), version: this.version(), germe: this.naissance().germe };
@@ -287,6 +288,15 @@ export class Monde extends DurableObject {
     // est créditée d'après l'état officiel et l'horloge du serveur (ROE.05). Lecture et écriture se suivent sans attente : deux onglets ne comptent pas deux fois.
     const vu = this.one('SELECT vu FROM presence WHERE id = ?', b.id);
     this.sql.exec('INSERT INTO presence (id, vu) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET vu = excluded.vu', b.id, now);
+    if (vu && now - vu.vu < 300e3) { // le joueur est là : son temps de jeu s'accumule, et l'armée officielle mange (ROE.06) ; réglé par tranches d'une minute
+      this.sql.exec('INSERT INTO temps_de_jeu (id, sec) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET sec = sec + excluded.sec', b.id, Math.min(120, (now - vu.vu) / 1000));
+      const t = this.one('SELECT sec FROM temps_de_jeu WHERE id = ?', b.id);
+      if (t.sec >= 60) {
+        this.sql.exec('UPDATE temps_de_jeu SET sec = 0 WHERE id = ?', b.id);
+        const R = await getEngine();
+        this.tx(() => { const A = this.charger(R, b.id, now); if (!A || A.s.assaut) return; const f = entretien(R, A.s, t.sec); if (f) this.enregistrer(b.id, A.s, now, 'serveur', A.faits.concat([f])); });
+      }
+    }
     if (vu && now - vu.vu >= 300e3) {
       const R = await getEngine();
       this.tx(() => { const A = this.charger(R, b.id, now); if (!A) return; const f = absence(R, A.s, (now - vu.vu) / 1000, now); if (f) this.enregistrer(b.id, A.s, now, 'serveur', A.faits.concat([f])); });

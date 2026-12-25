@@ -21,7 +21,7 @@ function jouer(R, ia, secondes, ages, depuis) { for (let t = 0; t < secondes; t 
 function absence(R, secondes, facteur) { // la règle hors ligne du jeu (R.gainAbsence), appliquée aux villageois restés au travail ; facteur : pour comparer un autre taux
   const travail = { farm: 0 }; for (const u of R.units()) { if (u.type !== 'villageois') continue; if (u.ord.k === 'gather' && u.ord.p && R.NODE[u.ord.p.type]) { const k = R.NODE[u.ord.p.type][0]; travail[k] = (travail[k] || 0) + 1; } else if (u.ord.k === 'farm') travail.farm++; }
   const g = R.gainAbsence(secondes, R.ecoRates(Object.keys(R.TECH).filter((id) => R.TECH_ACQUISE(id))), travail); let tout = 0;
-  for (const k in g) { const n = Math.floor(g[k] * facteur); R.S().res[k] += n; tout += n; }
+  for (const k in g) { const n = Math.max(0, Math.min(Math.floor(g[k] * facteur), R.stockMax(k) - Math.floor(R.S().res[k]))); R.S().res[k] += n; tout += n; } // l'absence remplit les réserves sans les dépasser
   return tout;
 }
 
@@ -87,11 +87,11 @@ if (donnees.continu && donnees.quotidien) { // constats : seulement ce que les c
 ## Constats
 
 - **Le dernier âge est atteint entre ${min(Math.min(...a4))} et ${min(Math.max(...a4))} de jeu continu selon le profil** (${a4.length} profils sur ${C.length} y arrivent en 8 h). Un joueur à 2 h par jour y est le premier jour.
-- **Après le dernier âge, les stocks ne servent plus.** À 8 h de jeu continu, il reste en stock ${C.map((d) => k(d.points['8 h'].stocks)).join(', ')} selon le profil, dont ${C.map((d) => orPart(d.points['8 h']) + ' %').join(', ')} d'or.
+- **Après le dernier âge, il n'y a plus rien à acheter ; les réserves sont maintenant bornées.** Avant la capacité de stockage et l'entretien des armées, il restait de 47 k à 177 k en stock après 8 h. À 8 h de jeu continu, il reste maintenant en stock ${C.map((d) => k(d.points['8 h'].stocks)).join(', ')} selon le profil, dont ${C.map((d) => orPart(d.points['8 h']) + ' %').join(', ')} d'or.
 - **L'or ne s'emballe plus, mais rien ne le consomme.** La prime d'un raid repoussé suit maintenant la taille du raid et s'arrête à la douzième vague (180 d'or) ; avant ce plafond, l'or dépassait 60 k à 8 h et 250 k à 30 jours. Or en stock au dernier relevé des sessions quotidiennes : ${Q.map(([n, d]) => k(dernier(d).parRes[3]) + ' (' + n + ')').join(' ; ')}.
 - **Les raids ne sont plus une menace une fois l'armée en place** : ${C.map((d) => d.points['8 h'].repousses + ' sur ' + d.points['8 h'].raids).join(', ')} repoussés en 8 h selon le profil.
 - **Une ressource finit par manquer pendant que les autres débordent.** À 8 h de jeu continu, la plus rare est : ${Object.entries(donnees.continu).map(([p, d]) => { const x = d.points['8 h'].parRes, i = x.indexOf(Math.min(...x)); return NOMS[i] + ' ' + k(x[i]) + ' (' + PROFILS[p].nom + ')'; }).join(', ')}. Les sources proches s'épuisent : un arbre repousse toutes les quarante secondes au mieux, loin des bâtiments, et la pierre ne revient pas, alors que bâtiments et murs en demandent toujours. L'intelligence économique n'utilise pas encore le marchand, qui permettrait d'échanger le surplus.
-- **Hors ligne, mesuré en partie réelle** : part du revenu venue de l'absence au dernier relevé : ${Q.map(([n, d]) => part(dernier(d)) + ' % (' + n + ')').join(' ; ')}. C'est nettement plus que le modèle de revenu de \`docs/equilibrage.md\`, parce qu'un royaume réel récolte moins qu'à plein régime (sources qui s'éloignent, villageois perdus) alors que l'absence paie toujours au même taux.
+- **Hors ligne, mesuré en partie réelle** : part du revenu venue de l'absence au dernier relevé : ${Q.map(([n, d]) => part(dernier(d)) + ' % (' + n + ')').join(' ; ')}. Avant la capacité de stockage, elle atteignait 53 % à 1 % et 69 % à 2 % pour un joueur à 30 minutes par jour : l'absence payait sans limite. Elle remplit maintenant les réserves, puis s'arrête, et le taux ne change presque plus rien une fois les réserves pleines.
 
 ## Ce que ces mesures ne disent pas
 
