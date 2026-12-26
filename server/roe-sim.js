@@ -351,6 +351,7 @@ function tick(dt, quiet) {
       if (!quiet) toast('Un réfugié rejoint votre royaume');
     }
   } else rescueT = 0;
+  if (!quiet) autoTravail(dt);
   if (!quiet && !siege) { // entretien des armées : seulement en jeu, jamais pendant une absence
     const c = {}; for (const u of units) if (ENTRETIEN[u.type]) c[u.type] = (c[u.type] || 0) + 1;
     entF += entretienParMinute(c) * dt / 60;
@@ -737,6 +738,34 @@ function afterBuild(u, b) { // une fois le chantier fini, le villageois enchaîn
   if (!S.b.includes(b)) return;
   if (b.type === 'ferme') orderFarm(u, b);
   else if (B[b.type].drop && b.type !== 'donjon') { const p = nearestNode(u, B[b.type].drop[0], 7); if (p) orderGather(u, p); }
+}
+// ------------------------------------------------------------------ villageois autonomes : la ville vit sans attendre le joueur
+// Un villageois resté sans tâche quelques secondes se met de lui-même au travail, sur la ressource la plus basse par rapport à sa réserve.
+// Il ne touche jamais à un ordre du joueur : seuls les villageois sans tâche sont concernés. Réglage dans le menu (activé par défaut).
+let autoVill = true, autoT = 0, autoEssai = false;
+try { autoVill = localStorage.getItem('warlike-roe-auto') !== '0'; } catch (e) { /* stockage indisponible */ }
+const AUTO = { attente: 3, rayon: 16, voisinage: 10, ecart: 9 }; // secondes sans tâche avant de partir ; distance au donjon ; alentours connus des villageois même sans exploration ; distance de sécurité à la base ennemie
+function autoSource(u, k) { // ferme libre d'abord pour la nourriture ; sinon une source explorée, proche du donjon, loin de la base ennemie et des assaillants
+  if (k === 'food') { const f = nearestOf(S.b.filter((b) => b.type === 'ferme' && done(b) && farmers(b) < B.ferme.farm).map((b) => ({ x: b.x, y: b.y, b })), u, 99); if (f) return { ferme: f.b }; }
+  if (!nearestDrop(u, k)) return null;
+  const pc = { x: PC[0], y: PC[1] }, ec = { x: EC[0], y: EC[1] }, menace = foes.filter((f) => !f.gone);
+  const p = nearestOf(props.filter((x) => NODE[x.type] && NODE[x.type][0] === k && (explored[key(x.x, x.y)] || dist(x, pc) <= AUTO.voisinage) && dist(x, pc) <= AUTO.rayon && dist(x, ec) > AUTO.ecart && !menace.some((f) => dist(f, x) < 6)), u, 99);
+  return p ? { noeud: p } : null;
+}
+function autoTravail(dt) {
+  if (!autoVill || siege || ((TEST || HEADLESS) && !autoEssai)) return;
+  autoT += dt; if (autoT < 1) return; const pas = autoT; autoT = 0;
+  const n = { food: 0, wood: 0, stone: 0, gold: 0 }, libres = [];
+  for (const u of units) {
+    if (u.type !== 'villageois') continue;
+    if (u.ord.k === 'farm') n.food++; else if (u.ord.k === 'gather' && n[u.ord.res] !== undefined) n[u.ord.res]++;
+    if (u.ord.k !== 'idle') { u.libre = 0; continue; }
+    u.libre = (u.libre || 0) + pas; if (u.libre >= AUTO.attente) libres.push(u);
+  }
+  for (const u of libres) { // la plus basse d'abord ; ceux qui y travaillent déjà comptent, pour ne pas envoyer tout le monde au même endroit
+    const ordre = RES.filter((k) => S.res[k] < stockMax(k)).sort((a, b) => (S.res[a] + n[a] * 40) / stockMax(a) - (S.res[b] + n[b] * 40) / stockMax(b));
+    for (const k of ordre) { const s = autoSource(u, k); if (!s) continue; if (s.ferme) { if (!orderFarm(u, s.ferme)) continue; } else orderGather(u, s.noeud); n[k]++; u.libre = 0; break; }
+  }
 }
 function deposit(u, b) {
   const { res, n } = u.carry;
@@ -2108,6 +2137,13 @@ function factionRow() {
 }
 $('#menuBtn').addEventListener('click', () => { factionRow(); netBox(); if (menu.showModal) menu.showModal(); else menu.setAttribute('open', ''); });
 $('#closeMenu').addEventListener('click', () => menu.close());
+function autoLabel() { $('#autoBtn').textContent = autoVill ? 'Villageois autonomes : oui' : 'Villageois autonomes : non'; }
+$('#autoBtn').addEventListener('click', () => {
+  autoVill = !autoVill; autoLabel();
+  try { localStorage.setItem('warlike-roe-auto', autoVill ? '1' : '0'); } catch (e) { /* stockage indisponible */ }
+  toast(autoVill ? 'Les villageois sans tâche se mettent au travail d\'eux-mêmes' : 'Les villageois attendent vos ordres');
+});
+autoLabel();
 function soundLabel() { $('#soundBtn').textContent = muted ? 'Son : coupé' : 'Son : activé'; }
 $('#soundBtn').addEventListener('click', () => {
   muted = !muted; soundLabel();
@@ -2300,6 +2336,7 @@ async function start() {
     issue, applyCmd, replaySiege, settle, judge, AGE_COST, AGE_TIME, BUILD_ORDER,
     // mode connecté : branchement du lien, application des stocks officiels, recensement des troupes, passage au royaume « serveur »
     STOCK, ENTRETIEN, ENTRETIEN_GARDE, stockMaxDe, stockMax, entretienParMinute, absent: (sec) => { for (let t = sec; t > 0; t -= 5) tick(Math.min(5, t), true); }, // essais : le temps d'une absence (chantiers et formations avancent, rien d'autre)
+    autonomie: (on, essai) => { if (on !== undefined) autoVill = !!on; if (essai !== undefined) autoEssai = !!essai; return autoVill; }, AUTO,
     triche, actions, free, done: (b) => done(b), afford, farmers, idleVillagers, TECH_ACQUISE: (id) => !!T(id),
     EVENTS, CALENDRIER, EV_STATS, evenementLe, evenementAn, HORS_LIGNE, gainAbsence, dureeTexte, gainTexte, absenceNote: () => absenceNote,
     evenement: { actif: EV, etat: () => evEtat(), avance: evAvance, prendre: evPrendre,
