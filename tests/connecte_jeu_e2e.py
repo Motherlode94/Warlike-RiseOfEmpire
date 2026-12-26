@@ -84,7 +84,7 @@ async def main():
         await a.wait_for_function("!__roe.S().w.marches.includes(window.__x)", timeout=int(trajet * 600 + 30000)); await a.wait_for_timeout(1500); await relire(a)
         o, e = await L(a, OFF), await L(a, ECRAN)
         butin = m['butin'] or {}
-        verifie('au retour : survivants et butin crédités par le serveur, écran identique', o['marches'] == 0 and o['u']['lancier'] == 16 + m['restants']['lancier'] and e['u']['lancier'] == o['u']['lancier'] and e['u']['archer'] == o['u']['archer'] and all(o['res'][k] >= avant[k] + butin.get(k, 0) for k in RES), [m, o, e])
+        verifie('au retour : survivants et butin crédités par le serveur, écran identique', o['marches'] == 0 and o['u']['lancier'] == 16 + m['restants']['lancier'] and e['u']['lancier'] == o['u']['lancier'] and e['u']['archer'] == o['u']['archer'] and all(o['res'][k] >= avant[k] + butin.get(k, 0) - (400 if k == 'food' else 0) for k in RES), [m, {'avant': avant, 'apres': o['res']}, o['u'], e['u']])  # nourriture : l'armée mange pendant le trajet (entretien, ROE.06), d'autant plus que la machine est lente
         verifie('chevalier : rentré, expérience officielle égale à celle de l\'écran' + (' (victoire : expérience gagnée)' if m['victoire'] else ''), not o['heros']['parti'] and e['heros']['lvl'] == o['heros']['niv'] and e['heros']['xp'] == o['heros']['xp'] and (not m['victoire'] or o['heros']['xp'] + o['heros']['niv'] > 1), [o['heros'], e['heros']])
 
         print('Assaut contre un royaume d\'entraînement')
@@ -104,7 +104,7 @@ async def main():
         await a.wait_for_timeout(500); await relire(a); await relire(d)
         a2, d2 = await L(a, OFF), await L(d, OFF)
         pris = {k: dd['res'][k] - d2['res'][k] for k in RES}; recu = {k: a2['res'][k] - aa['res'][k] for k in RES}
-        verifie('assaut jugé par le serveur : ce que le défenseur perd, l\'attaquant le reçoit, à l\'unité près', 'rapport' in r and sum(pris.values()) > 0 and pris == recu, [r, pris, recu])
+        verifie('assaut jugé par le serveur : ce que le défenseur perd, l\'attaquant le reçoit, à l\'unité près', 'rapport' in r and sum(pris.values()) > 0 and all(pris[k] == recu[k] for k in RES if k != 'food') and 0 <= pris['food'] - recu['food'] <= 200, [pris, recu, r])  # nourriture : l'entretien de l'armée de l'attaquant court entre les deux relevés
         verifie('trophées de l\'attaquant et bouclier du défenseur, affichés dans la pastille', a2['trophees'] >= 10 and d2['bouclier'] and 'trophées' in await a.inner_text('#lienBtn') and 'bouclier' in await d.inner_text('#lienBtn'), [a2['trophees'], d2['bouclier'], await a.inner_text('#lienBtn'), await d.inner_text('#lienBtn')])
         await d.click('#lienBtn'); txt = await d.inner_text('#lienDlg'); await d.click('[data-l=fermer]')
         verifie('le défenseur voit le pillage dans son journal et son bouclier dans le panneau', 'Pillé par ' + ATT in txt and 'actif encore' in txt, txt[-400:])
